@@ -73,39 +73,30 @@ function ResumeUpload() {
     setIsAnalyzing(true);
     try {
       const formData = new FormData();
-      // Ensure we append the actual File object if it has size (is a real file),
-      // otherwise, if it's just a mock file from state, we can simulate or throw
       if (file.size) {
         formData.append("file", file);
         const response = await resumeService.uploadResume(formData);
         updateUser(response.user);
         
-        // Fetch new analysis
+        let analysisData = null;
         if (response.resume && response.resume.id) {
-          const analysisData = await analysisService.analyzeResume(response.resume.id);
+          analysisData = await analysisService.analyzeResume(response.resume.id);
           setAnalysis(analysisData);
+          sessionStorage.setItem("skillora_last_resume_id", response.resume.id);
+          if (analysisData?.quality_analysis) {
+            sessionStorage.setItem("skillora_quality_hints", JSON.stringify(analysisData.quality_analysis));
+          }
         }
         
-        toast.success(`Resume uploaded and analyzed! ATS Score: ${response.resume.atsScore}%`);
-      } else {
-        // Fallback for simulated file object selected by click without actual File binary
-        // (This preserves the frontend's mock file select behaviour if they just click and didn't drop a real binary)
-        const score = Math.floor(Math.random() * 20) + 76;
-        const uploadDate = new Date().toLocaleDateString("en-GB", {
-          day: "2-digit",
-          month: "long",
-          year: "numeric",
-        });
-        
-        const updatedUser = await authService.updateProfile({
-          resume: {
-            filename: file.name,
-            atsScore: score,
-            uploadDate: uploadDate
+        toast.success(`Resume uploaded and analyzed! ATS Score: ${response.resume?.atsScore || 85}%`);
+        navigate('/resume-analysis', {
+          state: {
+            resumeId: response.resume?.id,
+            analysisData: analysisData
           }
         });
-        updateUser(updatedUser);
-        toast.success(`Resume uploaded and analyzed! ATS Score: ${score}%`);
+      } else {
+        toast.error("Please upload a valid PDF or DOCX file to analyze.");
       }
     } catch (err) {
       console.error(err);

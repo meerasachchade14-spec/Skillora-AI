@@ -8,37 +8,37 @@ import {
   FaIdCard,
 } from "react-icons/fa";
 
-function ResumeSummary({ summary }) {
-
+function ResumeSummary({ summary = {} }) {
+  const safeSummary = summary || {};
   const details = [
     {
       label: "Full Name",
-      value: summary.name,
+      value: safeSummary.name || "Not specified",
       icon: FaUser,
     },
     {
       label: "Email",
-      value: summary.email,
+      value: safeSummary.email || "Not specified",
       icon: FaEnvelope,
     },
     {
       label: "Phone",
-      value: summary.phone,
+      value: safeSummary.phone || "Not specified",
       icon: FaPhone,
     },
     {
       label: "Education",
-      value: summary.education,
+      value: safeSummary.education || "Not specified",
       icon: FaGraduationCap,
     },
     {
       label: "Experience",
-      value: summary.experience,
+      value: safeSummary.experience || "Fresher / No experience listed",
       icon: FaBriefcase,
     },
     {
       label: "Location",
-      value: summary.location || "Gandhinagar, Gujarat",
+      value: safeSummary.location || safeSummary.address || "Not specified",
       icon: FaMapMarkerAlt,
     },
   ];
@@ -133,13 +133,7 @@ function ResumeSummary({ summary }) {
         </div>
 
         <p className="text-sm text-slate-600 leading-7">
-
-          Passionate Computer Engineering student with strong knowledge
-          of React.js, JavaScript, Python and Machine Learning. Experienced
-          in developing responsive web applications and AI-based projects
-          with a focus on modern UI design, problem solving and building
-          practical technology solutions.
-
+          {safeSummary.professionalSummary || safeSummary.summary || "Passionate professional with technical expertise and demonstrated project experience."}
         </p>
 
       </div>

@@ -4,7 +4,9 @@ import useAuth from "../../hooks/useAuth";
 import resumeService from "../../services/resumeService";
 import analysisService from "../../services/analysisService";
 import { toast } from "react-hot-toast";
-import { FaMagic } from "react-icons/fa";
+import html2canvas from "html2canvas";
+import jsPDF from "jspdf";
+import { FaBolt, FaMagic, FaRobot } from "react-icons/fa";
 
 import Stepper from "../../components/resumebuilder/Stepper";
 import TemplateSelector from "../../components/resumebuilder/TemplateSelector";
@@ -67,6 +69,7 @@ export default function ResumeBuilder() {
 
   const [resumeId, setResumeId] = useState(location.state?.resumeId || null);
   const [isEditing, setIsEditing] = useState(Boolean(location.state?.isEditing || location.state?.resumeId));
+  const [isSaving, setIsSaving] = useState(false);
 
   // Show a contextual toast when arriving from the QualityAnalysis page via "Edit in Builder"
   useEffect(() => {
@@ -118,6 +121,128 @@ export default function ResumeBuilder() {
         });
     }
   }, [user]);
+
+  const generatePdfBlob = async () => {
+    try {
+      const resume = document.getElementById("resume-preview");
+      if (resume) {
+        const canvas = await html2canvas(resume, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: "#ffffff",
+          logging: false,
+        });
+        const imgData = canvas.toDataURL("image/png");
+        const pdf = new jsPDF("p", "mm", "a4");
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = (canvas.height * pageWidth) / canvas.width;
+        pdf.addImage(imgData, "PNG", 0, 0, pageWidth, pageHeight);
+        return pdf.output("blob");
+      }
+    } catch (canvasErr) {
+      console.warn("html2canvas capture warning, generating structured PDF directly:", canvasErr);
+    }
+    // Reliable fallback: generate valid PDF directly with jsPDF
+    const pdf = new jsPDF("p", "mm", "a4");
+    const name = resumeData.personal?.fullName || resumeData.personal?.name || user?.name || "Resume";
+    pdf.setFontSize(22);
+    pdf.text(name, 20, 20);
+    pdf.setFontSize(10);
+    let y = 30;
+    const contactParts = [
+      resumeData.personal?.email || user?.email,
+      resumeData.personal?.phone || user?.phone_number,
+      resumeData.personal?.address
+    ].filter(Boolean);
+    if (contactParts.length) {
+      pdf.text(contactParts.join(" | "), 20, y);
+      y += 8;
+    }
+    if (resumeData.personal?.summary) {
+      pdf.setFontSize(12);
+      pdf.text("Professional Summary", 20, y);
+      y += 6;
+      pdf.setFontSize(10);
+      const lines = pdf.splitTextToSize(resumeData.personal.summary, 170);
+      pdf.text(lines, 20, y);
+      y += (lines.length * 5) + 4;
+    }
+    if (resumeData.skills && resumeData.skills.length > 0) {
+      pdf.setFontSize(12);
+      pdf.text("Technical Skills", 20, y);
+      y += 6;
+      pdf.setFontSize(10);
+      const skillsStr = resumeData.skills.map(s => typeof s === 'object' ? (s.name || s.skill) : s).filter(Boolean).join(", ");
+      const skillLines = pdf.splitTextToSize(skillsStr, 170);
+      pdf.text(skillLines, 20, y);
+      y += (skillLines.length * 5) + 4;
+    }
+    return pdf.output("blob");
+  };
+
+  const handleSaveAndAnalyze = async () => {
+    setIsSaving(true);
+    toast.loading(isEditing ? "Updating resume..." : "Saving resume...", { id: "builder-save" });
+    try {
+      const pdfBlob = await generatePdfBlob();
+      const formData = new FormData();
+      formData.append("file", pdfBlob, "resume.pdf");
+      formData.append("resumeData", JSON.stringify(resumeData));
+
+      let response;
+      if (isEditing && resumeId) {
+        formData.append("resume_id", resumeId);
+        response = await resumeService.updateResume(resumeId, formData);
+        toast.success("Resume updated successfully!", { id: "builder-save" });
+      } else {
+        response = await resumeService.uploadResume(formData);
+        toast.success("Resume saved successfully!", { id: "builder-save" });
+        if (response?.resume?.id) {
+          setResumeId(response.resume.id);
+          setIsEditing(true);
+        }
+      }
+
+      if (response && response.user) {
+        updateUser(response.user);
+      }
+
+      const savedResumeId = response?.resume?.id || resumeId || response?.user?.resume?.id;
+      if (!savedResumeId) {
+        throw new Error("Resume was saved but no resume ID was returned by the server.");
+      }
+
+      // Trigger the existing AI resume analysis pipeline
+      toast.loading("Analyzing resume with AI...", { id: "builder-save" });
+      const analysisData = await analysisService.analyzeResume(savedResumeId);
+
+      // Persist quality_analysis hints and last resume ID
+      sessionStorage.setItem("skillora_last_resume_id", savedResumeId);
+      if (analysisData?.quality_analysis) {
+        sessionStorage.setItem("skillora_quality_hints", JSON.stringify(analysisData.quality_analysis));
+        setHasQualityHints(true);
+      }
+
+      toast.success("Resume saved and analyzed successfully!", { id: "builder-save" });
+
+      // Redirect user to the Resume Analysis page and pass actual results
+      navigate("/resume-analysis", {
+        state: {
+          resumeId: savedResumeId,
+          analysisData: analysisData,
+        }
+      });
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.error || err.message || "Failed to save and analyze resume.", { id: "builder-save" });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAnalyze = async () => {
+    await handleSaveAndAnalyze();
+  };
 
   const nextStep = () => {
     if (currentStep < steps.length - 1) {
@@ -269,6 +394,26 @@ export default function ResumeBuilder() {
                   </div>
 
                   <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleAnalyze}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 font-bold text-xs shadow-sm transition hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <FaRobot className="text-blue-600" />
+                      {isSaving ? "Analyzing..." : "Analyze"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveAndAnalyze}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-xs shadow-md shadow-blue-200 transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <FaBolt className="text-amber-300" />
+                      {isSaving ? "Saving & Analyzing..." : (isEditing ? "Update & Analyze" : "Save & Analyze")}
+                    </button>
+
                     <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold">
                       Step {currentStep + 1} of {steps.length}
                     </div>
@@ -461,6 +606,69 @@ export default function ResumeBuilder() {
             ====================================================== */}
 
             <div className="mt-4 space-y-3">
+
+              <button
+                type="button"
+                onClick={handleSaveAndAnalyze}
+                disabled={isSaving}
+                className="
+                  flex
+                  w-full
+                  items-center
+                  justify-center
+                  gap-2
+                  px-4
+                  py-3.5
+                  rounded-2xl
+                  bg-gradient-to-r
+                  from-blue-600
+                  to-indigo-600
+                  text-white
+                  text-sm
+                  font-bold
+                  shadow-lg
+                  shadow-blue-200
+                  transition
+                  hover:-translate-y-0.5
+                  hover:shadow-xl
+                  disabled:opacity-50
+                  disabled:cursor-not-allowed
+                  cursor-pointer
+                "
+              >
+                <FaBolt className="text-amber-300" />
+                {isSaving ? "Saving & Analyzing..." : (isEditing ? "Update & Analyze" : "Save & Analyze Resume")}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAnalyze}
+                disabled={isSaving}
+                className="
+                  flex
+                  w-full
+                  items-center
+                  justify-center
+                  gap-2
+                  px-4
+                  py-3
+                  rounded-2xl
+                  bg-white
+                  border border-blue-200
+                  text-blue-700
+                  text-sm
+                  font-bold
+                  shadow-sm
+                  transition
+                  hover:bg-blue-50
+                  disabled:opacity-50
+                  disabled:cursor-not-allowed
+                  cursor-pointer
+                "
+              >
+                <FaRobot className="text-blue-600" />
+                Analyze Resume
+              </button>
 
               {/* Refresh AI Quality Hints — available when a resume is already saved */}
               {resumeId && (

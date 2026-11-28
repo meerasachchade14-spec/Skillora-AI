@@ -1016,6 +1016,19 @@ class ResumeAnalysisView(APIView):
             if pos or cmp:
                 exp_str = f"{pos} at {cmp}".strip(" at ")
 
+        prof_summary = (
+            extracted_info.get("personal", {}).get("summary")
+            or extracted_info.get("basics", {}).get("summary")
+            or (career_insights.get("summary") if isinstance(career_insights, dict) else "")
+            or ""
+        )
+        location_str = (
+            extracted_info.get("personal", {}).get("address")
+            or extracted_info.get("basics", {}).get("location")
+            or extracted_info.get("personal", {}).get("location")
+            or ""
+        )
+
         analysis_data = {
             "score": score,
             "summary": {
@@ -1023,7 +1036,9 @@ class ResumeAnalysisView(APIView):
                 "email": extracted_info.get("personal", {}).get("email") or extracted_info.get("basics", {}).get("email") or request.user.email,
                 "phone": extracted_info.get("personal", {}).get("phone") or extracted_info.get("basics", {}).get("phone") or request.user.phone_number or "",
                 "education": edu_str,
-                "experience": exp_str
+                "experience": exp_str,
+                "location": location_str,
+                "professionalSummary": prof_summary,
             },
             "skills": resume_skills_dict.get("skills", []),
             "missingSkills": [s["skill"] if isinstance(s, dict) else s for s in skill_gap.get("missing_skills", [])],
@@ -1688,6 +1703,23 @@ class ResumeParseToBuilderView(APIView):
         try:
             raw_text = extract_resume_text(full_disk_path)
             structured_data = extract_resume_information(raw_text)
+            from apps.core.ai.skill_extractor import extract_skills
+            skills_found = extract_skills(raw_text).get("skills", [])
+            existing_skill_names = [
+                s.get("name", "").lower() if isinstance(s, dict) else str(s).lower()
+                for s in structured_data.get("skills", [])
+            ]
+            for sf in skills_found:
+                if sf and sf.lower() not in existing_skill_names:
+                    structured_data.setdefault("skills", []).append(sf.title())
+                    existing_skill_names.append(sf.lower())
+
+            # Enforce that all skills in structured_data are pure strings for the frontend builder
+            structured_data["skills"] = [
+                (s.get("name") if isinstance(s, dict) else str(s)).strip()
+                for s in structured_data.get("skills", [])
+                if (s.get("name") if isinstance(s, dict) else str(s)).strip()
+            ]
         except Exception as e:
             structured_data = {}
             print(f"Extraction error: {e}")

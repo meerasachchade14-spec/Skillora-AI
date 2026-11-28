@@ -29,7 +29,7 @@ def extract_text_from_pdf(file_path):
 
 def extract_text_from_docx(file_path):
     """
-    Extract text from a DOCX resume.
+    Extract text from a DOCX resume, including paragraphs and tables.
     """
     document = Document(file_path)
 
@@ -38,6 +38,12 @@ def extract_text_from_docx(file_path):
     for paragraph in document.paragraphs:
         if paragraph.text.strip():
             paragraphs.append(paragraph.text.strip())
+
+    for table in document.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                if cell.text.strip():
+                    paragraphs.append(cell.text.strip())
 
     return "\n".join(paragraphs).strip()
 

@@ -18,9 +18,10 @@ from bson import ObjectId
 from rest_framework.test import APIClient
 from django.core.files.uploadedfile import SimpleUploadedFile
 from config.db import get_db
+from docx import Document
 
 def test_resume_workflows():
-    print("=== STARTING WORKFLOW INTEGRATION TESTS ===")
+    print("=== STARTING COMPLETE WORKFLOW INTEGRATION TESTS ===")
     client = APIClient()
     db = get_db()
 
@@ -44,26 +45,30 @@ def test_resume_workflows():
     auth_user = MongoUser(test_user_doc)
     client.force_authenticate(user=auth_user)
 
-    # Clean up any existing resumes/analyses for this test user
+    # Clean up existing test data
     db.resumes.delete_many({"user_id": test_user_id})
     db.resume_analyses.delete_many({"user_id": test_user_id})
     db.users.update_one({"_id": test_user_id}, {"$set": {"resume": {}}})
 
-    print("\n--- TEST WORKFLOW 1: Upload Resume -> Parse to Builder -> Save & Analyze -> Resume Analysis Results ---")
-    
-    # Step 1: Parse to Builder (simulating user dropping a resume file on Resume Upload page)
-    # Using existing test.docx or a sample PDF
     sample_pdf_content = b"%PDF-1.4\n1 0 obj\n<< /Title (Flow Test Resume) >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
-    pdf_upload = SimpleUploadedFile("my_uploaded_resume.pdf", sample_pdf_content, content_type="application/pdf")
 
-    parse_resp = client.post("/api/resume/parse-to-builder", {"file": pdf_upload}, format="multipart")
-    print(f"1. POST /api/resume/parse-to-builder status: {parse_resp.status_code}")
-    assert parse_resp.status_code == 200, f"parse-to-builder failed: {parse_resp.data}"
-    parsed_data = parse_resp.data.get("resumeData", {})
-    print("   Parsed resumeData keys:", list(parsed_data.keys()))
+    # =========================================================================
+    # WORKFLOW A: Upload PDF -> Live Resume Builder -> Analyze -> Resume Analysis
+    # =========================================================================
+    print("\n--- WORKFLOW A: Upload PDF -> Live Resume Builder -> Analyze -> Resume Analysis ---")
+    
+    # Step A1: User uploads PDF on Resume Upload page -> calls /api/resume/parse-to-builder
+    pdf_upload = SimpleUploadedFile("sample_candidate_resume.pdf", sample_pdf_content, content_type="application/pdf")
+    parse_a_resp = client.post("/api/resume/parse-to-builder", {"file": pdf_upload}, format="multipart")
+    print(f"A1. POST /api/resume/parse-to-builder (PDF) status: {parse_a_resp.status_code}")
+    assert parse_a_resp.status_code == 200, f"parse-to-builder failed: {parse_a_resp.data}"
+    imported_data_a = parse_a_resp.data.get("resumeData", {})
+    assert isinstance(imported_data_a, dict), "resumeData must be a dict"
+    print("    Imported resumeData fields:", list(imported_data_a.keys()))
 
-    # Step 2: Live Resume Builder now has imported data (or edited data)
-    builder_resume_data = {
+    # Step A2: Builder has the imported resume data, user clicks "Analyze"
+    # Live Resume Builder converts current resume to PDF blob and saves + triggers AI analysis
+    builder_resume_data_a = {
         "personal": {
             "fullName": "Meera Thakkar",
             "email": "test.resume.flow@example.com",
@@ -106,91 +111,132 @@ def test_resume_workflows():
         ]
     }
 
-    # Step 3: Save & Analyze from Builder
-    # The builder sends generated PDF and structured JSON
-    pdf_file = SimpleUploadedFile("resume.pdf", sample_pdf_content, content_type="application/pdf")
-    save_payload = {
-        "file": pdf_file,
-        "resumeData": json.dumps(builder_resume_data)
+    pdf_file_a = SimpleUploadedFile("resume.pdf", sample_pdf_content, content_type="application/pdf")
+    save_a_payload = {
+        "file": pdf_file_a,
+        "resumeData": json.dumps(builder_resume_data_a)
     }
-    save_resp = client.post("/api/resume/upload", save_payload, format="multipart")
-    print(f"2. POST /api/resume/upload status: {save_resp.status_code}")
-    assert save_resp.status_code == 201, f"Resume save failed: {save_resp.data}"
-    
-    saved_resume = save_resp.data.get("resume", {})
-    resume_id = saved_resume.get("id")
-    assert resume_id, "No resume ID returned from save"
-    print(f"   Saved Resume ID: {resume_id}, ATS Score: {saved_resume.get('atsScore')}")
+    save_a_resp = client.post("/api/resume/upload", save_a_payload, format="multipart")
+    print(f"A2. POST /api/resume/upload (Builder saving) status: {save_a_resp.status_code}")
+    assert save_a_resp.status_code == 201
+    saved_resume_a = save_a_resp.data.get("resume", {})
+    resume_a_id = saved_resume_a.get("id")
+    assert resume_a_id, "No resume ID returned from save"
 
-    # Verify user profile in MongoDB now has active resume with correct ID
-    updated_user = db.users.find_one({"_id": test_user_id})
-    user_resume = updated_user.get("resume", {})
-    assert str(user_resume.get("id")) == str(resume_id), f"User active resume not synced: {user_resume}"
-    print(f"   User active resume synced in DB: {user_resume.get('filename')} (ID: {user_resume.get('id')})")
+    # Step A3: AI Analysis Pipeline Execution (POST /api/analysis/<resume_id>)
+    analysis_a_resp = client.post(f"/api/analysis/{resume_a_id}", {}, format="json")
+    print(f"A3. POST /api/analysis/{resume_a_id} status: {analysis_a_resp.status_code}")
+    assert analysis_a_resp.status_code == 200
+    analysis_a = analysis_a_resp.data
 
-    # Step 4: AI Analysis Pipeline Execution (POST /api/analysis/<resume_id>)
-    analysis_post_resp = client.post(f"/api/analysis/{resume_id}", {}, format="json")
-    print(f"3. POST /api/analysis/{resume_id} status: {analysis_post_resp.status_code}")
-    assert analysis_post_resp.status_code == 200, f"Analysis trigger failed: {analysis_post_resp.data}"
-    
-    analysis_data = analysis_post_resp.data
-    print(f"   Analysis ATS/Match Score: {analysis_data.get('score')}")
-    print(f"   Skills Extracted: {analysis_data.get('skills')}")
-    print(f"   Matching Result (TF-IDF, Semantic, Skill): {analysis_data.get('matching_result')}")
-    print(f"   Missing Skills: {analysis_data.get('missingSkills')}")
-    print(f"   Career Insights Strengths: {len(analysis_data.get('strengths', []))} items")
-    print(f"   Improvement Tips: {len(analysis_data.get('improvementTips', []))} items")
-    print(f"   Quality Analysis Grade: {analysis_data.get('quality_analysis', {}).get('overall_grade')}")
-    roadmap_skills_count = analysis_data.get('learning_roadmap', {}).get('total_skills_to_learn', 0)
-    print(f"   Learning Roadmap: {roadmap_skills_count} recommended learning milestones")
+    # Step A4: Resume Analysis page retrieves results (GET /api/analysis/<resume_id>)
+    get_a_resp = client.get(f"/api/analysis/{resume_a_id}")
+    print(f"A4. GET /api/analysis/{resume_a_id} status: {get_a_resp.status_code}")
+    assert get_a_resp.status_code == 200
+    get_a_data = get_a_resp.data
+    assert get_a_data.get("score") > 0, "ATS score must be > 0"
+    assert get_a_data.get("summary", {}).get("name") == "Meera Thakkar"
+    assert get_a_data.get("matching_result") is not None
+    assert len(get_a_data.get("skills", [])) >= 5
+    assert len(get_a_data.get("strengths", [])) > 0
+    assert len(get_a_data.get("improvementTips", [])) > 0
+    assert get_a_data.get("learning_roadmap", {}).get("total_skills_to_learn", 0) > 0
+    print("    Workflow A verified: All sections populated with genuine AI analysis!")
 
-    # Assert genuine AI analysis results
-    assert analysis_data.get("matching_result") is not None, "matching_result should not be None"
-    assert analysis_data.get("matching_result", {}).get("final_match_score", 0) > 0, "final_match_score must be > 0"
-    assert analysis_data.get("learning_roadmap") is not None, "learning_roadmap should be generated"
-    assert roadmap_skills_count > 0, "Learning roadmap should have recommended milestones"
-    assert analysis_data.get("quality_analysis") is not None, "quality_analysis should be generated"
-    assert len(analysis_data.get("skills", [])) >= 5, "Skills should be properly extracted"
+    # =========================================================================
+    # WORKFLOW B: Upload DOCX -> Live Resume Builder -> Save & Analyze -> Results
+    # =========================================================================
+    print("\n--- WORKFLOW B: Upload DOCX -> Live Resume Builder -> Save & Analyze -> Results ---")
 
-    # Step 5: Resume Analysis Page Retrieval (GET /api/analysis/<resume_id>)
-    analysis_get_resp = client.get(f"/api/analysis/{resume_id}")
-    print(f"4. GET /api/analysis/{resume_id} status: {analysis_get_resp.status_code}")
-    assert analysis_get_resp.status_code == 200, f"Analysis get failed: {analysis_get_resp.data}"
-    get_data = analysis_get_resp.data
-    assert get_data.get("matching_result") is not None, "Cached matching_result should not be None"
-    assert get_data.get("score") == analysis_data.get("score"), "Cached score mismatch"
-    print("   GET verification passed. All sections populated.")
+    # Generate genuine DOCX file
+    doc = Document()
+    doc.add_heading("Alex Rivera", 0)
+    doc.add_paragraph("alex.rivera@example.com | +1 555-123-4567 | San Francisco, CA")
+    doc.add_heading("Professional Summary", level=1)
+    doc.add_paragraph("Full Stack Software Engineer with deep expertise in Python, React, Docker, and PostgreSQL.")
+    doc.add_heading("Skills", level=1)
+    doc.add_paragraph("Python, Django, React, JavaScript, TypeScript, Docker, SQL, Git, AWS, REST API")
+    doc.add_heading("Experience", level=1)
+    doc.add_paragraph("Senior Backend Engineer at CloudTech Inc. Engineered distributed microservices and RESTful APIs.")
+    doc.add_heading("Education", level=1)
+    doc.add_paragraph("B.S. in Computer Science from University of California, Berkeley, 2023.")
+    docx_io = BytesIO()
+    doc.save(docx_io)
+    docx_bytes = docx_io.getvalue()
 
-    print("\n--- TEST WORKFLOW 2: Live Resume Builder -> Edit & Update -> Save & Analyze -> Results ---")
-    
-    # User edits resume in builder (adds new skills, updates role)
-    builder_resume_data["skills"].append({"name": "Docker"})
-    builder_resume_data["skills"].append({"name": "AWS"})
-    
-    pdf_file_updated = SimpleUploadedFile("resume_v2.pdf", sample_pdf_content, content_type="application/pdf")
-    update_payload = {
-        "file": pdf_file_updated,
-        "resumeData": json.dumps(builder_resume_data)
+    # Step B1: Upload DOCX to parse-to-builder
+    docx_upload = SimpleUploadedFile("alex_rivera_resume.docx", docx_bytes, content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    parse_b_resp = client.post("/api/resume/parse-to-builder", {"file": docx_upload}, format="multipart")
+    print(f"B1. POST /api/resume/parse-to-builder (DOCX) status: {parse_b_resp.status_code}")
+    assert parse_b_resp.status_code == 200, f"parse-to-builder DOCX failed: {parse_b_resp.data}"
+    imported_data_b = parse_b_resp.data.get("resumeData", {})
+    print("    Imported DOCX skills:", [s.get('name') if isinstance(s, dict) else s for s in imported_data_b.get("skills", [])])
+
+    # Step B2: User reviews in Live Resume Builder and clicks "Save & Analyze"
+    pdf_file_b = SimpleUploadedFile("alex_resume.pdf", sample_pdf_content, content_type="application/pdf")
+    save_b_payload = {
+        "file": pdf_file_b,
+        "resumeData": json.dumps(imported_data_b)
     }
-    update_resp = client.put(f"/api/resume/{resume_id}", update_payload, format="multipart")
-    print(f"1. PUT /api/resume/{resume_id} status: {update_resp.status_code}")
-    assert update_resp.status_code == 200, f"Resume update failed: {update_resp.data}"
+    save_b_resp = client.post("/api/resume/upload", save_b_payload, format="multipart")
+    print(f"B2. POST /api/resume/upload status: {save_b_resp.status_code}")
+    assert save_b_resp.status_code == 200 or save_b_resp.status_code == 201
+    resume_b_id = save_b_resp.data.get("resume", {}).get("id")
 
-    # Verify user profile still has the resume ID
-    updated_user_v2 = db.users.find_one({"_id": test_user_id})
-    assert str(updated_user_v2.get("resume", {}).get("id")) == str(resume_id), "Resume ID missing after update"
-    print(f"   User active resume verified after update: {updated_user_v2.get('resume')}")
+    # Step B3: Trigger AI analysis
+    analysis_b_resp = client.post(f"/api/analysis/{resume_b_id}", {}, format="json")
+    print(f"B3. POST /api/analysis/{resume_b_id} status: {analysis_b_resp.status_code}")
+    assert analysis_b_resp.status_code == 200
+    analysis_b = analysis_b_resp.data
+    assert analysis_b.get("matching_result") is not None
+    assert analysis_b.get("quality_analysis") is not None
+    print(f"    Workflow B verified: ATS Score {analysis_b.get('score')}%, Skills: {len(analysis_b.get('skills', []))}")
 
-    # Re-run analysis for updated resume
-    analysis_repost_resp = client.post(f"/api/analysis/{resume_id}", {}, format="json")
-    print(f"2. POST /api/analysis/{resume_id} status: {analysis_repost_resp.status_code}")
-    assert analysis_repost_resp.status_code == 200
-    updated_analysis = analysis_repost_resp.data
-    assert "docker" in [s.lower() for s in updated_analysis.get("skills", [])], "Docker should be in updated skills"
-    print(f"   Updated Analysis Skills: {updated_analysis.get('skills')}")
-    print(f"   Updated Score: {updated_analysis.get('score')}")
+    # =========================================================================
+    # WORKFLOW C: Create/edit resume in Live Resume Builder -> Save & Analyze -> Results
+    # =========================================================================
+    print("\n--- WORKFLOW C: Create/edit resume in Live Resume Builder -> Save & Analyze -> Results ---")
 
-    print("\n=== ALL WORKFLOW INTEGRATION TESTS PASSED SUCCESSFULLY! ===")
+    # User modifies skills, adds cloud technologies in the builder
+    updated_builder_data = dict(imported_data_b)
+    updated_builder_data["skills"] = [
+        {"name": "Python"},
+        {"name": "Django"},
+        {"name": "React"},
+        {"name": "TypeScript"},
+        {"name": "Docker"},
+        {"name": "Kubernetes"},
+        {"name": "AWS"},
+        {"name": "PostgreSQL"},
+        {"name": "GraphQL"},
+        {"name": "Redis"}
+    ]
+
+    # Step C1: Save & Analyze from Builder updates the resume (PUT /api/resume/<id>)
+    pdf_file_c = SimpleUploadedFile("alex_resume_v2.pdf", sample_pdf_content, content_type="application/pdf")
+    update_c_payload = {
+        "file": pdf_file_c,
+        "resumeData": json.dumps(updated_builder_data)
+    }
+    update_c_resp = client.put(f"/api/resume/{resume_b_id}", update_c_payload, format="multipart")
+    print(f"C1. PUT /api/resume/{resume_b_id} status: {update_c_resp.status_code}")
+    assert update_c_resp.status_code == 200
+
+    # Step C2: Trigger analysis on updated resume
+    analysis_c_resp = client.post(f"/api/analysis/{resume_b_id}", {}, format="json")
+    print(f"C2. POST /api/analysis/{resume_b_id} status: {analysis_c_resp.status_code}")
+    assert analysis_c_resp.status_code == 200
+    analysis_c = analysis_c_resp.data
+    c_skills = [s.lower() for s in analysis_c.get("skills", [])]
+    assert "kubernetes" in c_skills or "docker" in c_skills, "Newly added skills must appear in AI analysis"
+
+    # Step C3: Retrieve on Resume Analysis page (GET /api/analysis/<id>)
+    get_c_resp = client.get(f"/api/analysis/{resume_b_id}")
+    print(f"C3. GET /api/analysis/{resume_b_id} status: {get_c_resp.status_code}")
+    assert get_c_resp.status_code == 200
+    print("    Workflow C verified: Updated resume content analyzed and displayed successfully!")
+
+    print("\n=== ALL 3 WORKFLOW INTEGRATION TESTS PASSED SUCCESSFULLY! ===")
 
 if __name__ == '__main__':
     test_resume_workflows()

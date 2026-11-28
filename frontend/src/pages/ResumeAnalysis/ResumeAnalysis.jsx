@@ -30,7 +30,7 @@ function ResumeAnalysis() {
   const latestExp = user?.experience?.[0];
   const graduation = user?.education?.graduation;
 
-  const targetResumeId = location.state?.resumeId || user?.resume?.id || null;
+  const targetResumeId = location.state?.resumeId || sessionStorage.getItem("skillora_last_resume_id") || user?.resume?.id || null;
   const passedAnalysis = location.state?.analysisData || null;
 
   const defaultAnalysis = {
