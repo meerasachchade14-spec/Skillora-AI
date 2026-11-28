@@ -2,6 +2,7 @@ import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { toast } from "react-hot-toast";
 import resumeService from "../../services/resumeService";
+import analysisService from "../../services/analysisService";
 import { useNavigate } from "react-router-dom";
 import useAuth from "../../hooks/useAuth";
 
@@ -95,16 +96,35 @@ function DownloadResume({ resumeData, isEditing, resumeId, onSaved }) {
         toast.success("Resume saved successfully!", { id: "save-resume" });
       }
 
-      if (response?.resume?.id && onSaved) {
-        onSaved(response.resume.id);
+      const savedId = response?.resume?.id || resumeId || response?.user?.resume?.id;
+      if (savedId && onSaved) {
+        onSaved(savedId);
       }
 
       if (response && response.user) {
         updateUser(response.user);
       }
 
-      // Navigate to analysis after saving
-      navigate("/resume-analysis");
+      // Trigger analysis before navigating to analysis page
+      let analysisData = null;
+      if (savedId) {
+        try {
+          analysisData = await analysisService.analyzeResume(savedId);
+          if (analysisData?.quality_analysis) {
+            sessionStorage.setItem("skillora_quality_hints", JSON.stringify(analysisData.quality_analysis));
+          }
+        } catch (analysisErr) {
+          console.warn("Analysis trigger warning:", analysisErr);
+        }
+      }
+
+      // Navigate to analysis with saved state
+      navigate("/resume-analysis", {
+        state: {
+          resumeId: savedId,
+          analysisData: analysisData,
+        }
+      });
 
     } catch (err) {
       console.error(err);

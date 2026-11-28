@@ -2,21 +2,12 @@ import api from './api';
 
 const resumeService = {
   uploadResume: async (formData) => {
-    const response = await api.post('/resume/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
-
+    const response = await api.post('/resume/upload', formData);
     return response.data;
   },
 
   parseToBuilder: async (formData) => {
-    const response = await api.post('/resume/parse-to-builder', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
+    const response = await api.post('/resume/parse-to-builder', formData);
     return response.data;
   },
 
@@ -31,11 +22,7 @@ const resumeService = {
   },
 
   updateResume: async (resumeId, formData) => {
-    const response = await api.put(`/resume/${resumeId}`, formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
+    const response = await api.put(`/resume/${resumeId}`, formData);
     return response.data;
   },
 

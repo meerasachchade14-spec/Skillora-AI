@@ -768,6 +768,9 @@ class ResumeDetailView(APIView):
         # Invalidate old cached analysis so next analysis call uses the latest saved data
         db.resume_analyses.delete_many({'resume_id': resume_obj_id})
 
+        # Fetch updated resume doc for syncing
+        updated_resume = db.resumes.find_one({'_id': resume_obj_id}) or {}
+
         # Update user active resume and merge skills
         user_doc = db.users.find_one({'_id': ObjectId(request.user.id)})
         current_skills = user_doc.get('skills', []) if user_doc else []
@@ -781,19 +784,18 @@ class ResumeDetailView(APIView):
 
         user_update = {
             'skills': updated_skills,
-            'updated_at': datetime.utcnow()
+            'updated_at': datetime.utcnow(),
+            'resume': {
+                'id': resume_id,
+                'filename': updated_resume.get('filename') or (file_obj.name if file_obj else 'resume.pdf'),
+                'atsScore': ats_score,
+                'uploadDate': updated_resume.get('uploadDate') or datetime.utcnow().strftime('%d %B %Y'),
+                'fileUrl': updated_resume.get('file_url') or ''
+            }
         }
-        if user_doc and user_doc.get('resume', {}).get('id') == resume_id:
-            user_update['resume.atsScore'] = ats_score
-            if file_obj:
-                user_update['resume.filename'] = file_obj.name
-                user_update['resume.fileUrl'] = full_url
-
-
         db.users.update_one({'_id': ObjectId(request.user.id)}, {'$set': user_update})
 
         updated_user_doc = db.users.find_one({'_id': ObjectId(request.user.id)})
-        updated_resume = db.resumes.find_one({'_id': resume_obj_id})
 
         return Response({
             "message": "Resume updated successfully.",
@@ -915,88 +917,82 @@ class ResumeAnalysisView(APIView):
                 if s_name and s_name.strip() and s_name.lower() not in [x.lower() for x in resume_skills_dict['skills']]:
                     resume_skills_dict['skills'].append(s_name.strip())
 
-        # If job_description is provided, run full matching engine
-        # Run quality analysis on the actual resume content (both paths)
-        quality_analysis = generate_quality_report(
-            resume_text=resume_text,
-            extracted_info=extracted_info,
-            skills_data=resume_skills_dict,
-        )
+        from apps.core.ai.job_role_taxonomy import match_roles_for_skills, JOB_ROLE_TAXONOMY
 
-        if job_description and job_description.strip():
-            try:
-                analysis_result = analyze_resume_with_job(
-                    resume_file_path=full_disk_path if len(disk_text.strip()) > 50 else None,
-                    job_description=job_description.strip(),
-                    resume_text=resume_text
+        # Determine target job description:
+        # If user provided a specific job_description, use it.
+        # Otherwise, match resume skills against the job role taxonomy to find the candidate's
+        # best-fit career role and construct the benchmark job description.
+        target_jd = job_description.strip() if (job_description and job_description.strip()) else ""
+        if not target_jd:
+            matched_roles = match_roles_for_skills(resume_skills_dict.get('skills', []))
+            top_role_data = matched_roles[0] if matched_roles else None
+            if top_role_data:
+                role_key = top_role_data['role']
+                role_info = JOB_ROLE_TAXONOMY.get(role_key, {})
+                role_title = role_key.replace('-', ' ').title()
+                role_desc = role_info.get('description', '')
+                req_skills = ", ".join(role_info.get('required_skills', []))
+                pref_skills = ", ".join(role_info.get('preferred_skills', []))
+                target_jd = (
+                    f"Job Title: {role_title}\n\n"
+                    f"Role Overview:\n{role_desc}\n\n"
+                    f"Required Skills:\n{req_skills}\n\n"
+                    f"Preferred Skills:\n{pref_skills}"
                 )
-                resume_analysis = analysis_result["resume_analysis"]
-                career_insights = analysis_result["career_insights"]
-                skill_gap = analysis_result["skill_gap_analysis"]
-                job_analysis = analysis_result.get("job_analysis", {})
-                matching_result = analysis_result.get("matching_result", {})
-                learning_roadmap = analysis_result.get("learning_roadmap", {})
+            else:
+                target_jd = (
+                    "Job Title: Software Developer\n\n"
+                    "Role Overview:\nBuilds, reviews, and maintains software applications.\n\n"
+                    "Required Skills:\nPython, JavaScript, React, SQL, Git, REST API"
+                )
+
+        try:
+            analysis_result = analyze_resume_with_job(
+                resume_file_path=full_disk_path if len(disk_text.strip()) > 50 else None,
+                job_description=target_jd,
+                resume_text=resume_text
+            )
+            resume_analysis = analysis_result["resume_analysis"]
+            career_insights = analysis_result["career_insights"]
+            skill_gap = analysis_result["skill_gap_analysis"]
+            job_analysis = analysis_result.get("job_analysis", {})
+            matching_result = analysis_result.get("matching_result", {})
+            learning_roadmap = analysis_result.get("learning_roadmap", {})
+            quality_analysis = analysis_result.get("quality_analysis", {})
+
+            if job_description and job_description.strip():
                 score = career_insights.get("match_score", resume.get("atsScore") or 85)
-                # Enrich pipeline quality_analysis with full extracted_info
-                from apps.core.ai.resume_quality_analyzer import generate_quality_report as _qr
-                quality_analysis = _qr(
-                    resume_text=resume_text,
-                    extracted_info=extracted_info,
-                    skills_data=resume_skills_dict,
-                )
-            except Exception as e:
-                print(f"AI Pipeline Error with job description: {e}")
-                return Response({"error": "Failed to analyze resume with job description."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        else:
-            # NO job description — evaluate resume quality directly from actual resume content
-            score = resume.get('atsScore') or calculate_resume_quality_score(resume_text, resume_skills_dict, extracted_info)
-            resume_analysis = {
-                "resume_text": resume_text,
-                "processed_text": resume_text.lower(),
-                "skills": resume_skills_dict
-            }
-            job_analysis = None
-            matching_result = None
-            skill_gap = {"missing_skills": [], "skill_coverage": 100}
-            learning_roadmap = None
+            else:
+                score = resume.get('atsScore') or calculate_resume_quality_score(resume_text, resume_skills_dict, extracted_info)
 
-            # Derive strengths / weaknesses from the actual resume content
-            strengths = []
-            weaknesses = []
-            improvement_tips = []
+            # Enrich pipeline quality_analysis with full extracted_info
+            from apps.core.ai.resume_quality_analyzer import generate_quality_report as _qr
+            quality_analysis = _qr(
+                resume_text=resume_text,
+                extracted_info=extracted_info,
+                skills_data=resume_skills_dict,
+            )
+        except Exception as e:
+            print(f"AI Pipeline Error: {e}")
+            return Response({"error": "Failed to analyze resume."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            skill_count = len(resume_skills_dict.get('skills', []))
-            if skill_count >= 5:
-                strengths.append(f"Strong skill base detected across {skill_count} technical competencies.")
-            if extracted_info.get('experience') and len(extracted_info['experience']) > 0:
-                strengths.append("Structured work experience section included.")
-            if extracted_info.get('projects') and len(extracted_info['projects']) > 0:
-                strengths.append("Demonstrated project portfolio with technical stack details.")
-            if extracted_info.get('certifications') and len(extracted_info['certifications']) > 0:
-                strengths.append("Professional certifications listed, boosting ATS keyword match.")
-            if not strengths:
-                strengths.append("Valid resume structure established.")
-
-            # Derive actionable tips from quality analysis findings
-            for issue in quality_analysis.get('quality_issues', []):
-                if issue.get('priority') == 'High':
-                    weaknesses.append(issue['title'])
-                    improvement_tips.append(issue['description'])
-            for ms in quality_analysis.get('missing_sections', []):
-                if ms.get('priority') == 'High':
-                    weaknesses.append(f"Missing {ms['label']} section.")
-                    improvement_tips.append(ms['description'])
-            if not improvement_tips:
-                improvement_tips.append(
-                    "Tailor your resume against target job descriptions to identify role-specific keywords."
-                )
-
-            career_insights = {
-                "match_score": score,
-                "strengths": strengths,
-                "improvement_areas": [{"recommendation": w} for w in weaknesses],
-                "readiness_summary": "Resume quality evaluated based on section completeness, technical skill depth, and content quality."
-            }
+        # Build comprehensive actionable tips
+        improvement_tips = []
+        for issue in quality_analysis.get('quality_issues', []):
+            if issue.get('priority') == 'High':
+                improvement_tips.append(issue.get('description', issue.get('title')))
+        for ms in quality_analysis.get('missing_sections', []):
+            if ms.get('priority') == 'High':
+                improvement_tips.append(ms.get('description', f"Missing {ms.get('label')} section."))
+        for rec in career_insights.get('improvement_areas', []):
+            rec_text = rec.get('recommendation') if isinstance(rec, dict) else str(rec)
+            if rec_text and rec_text not in improvement_tips:
+                improvement_tips.append(rec_text)
+        if not improvement_tips:
+            improvement_tips.append(
+                "Tailor your resume against target job descriptions to identify role-specific keywords."
+            )
 
         # Resolve user education / experience strings
         edu_str, exp_str = self.get_user_details(request.user)
@@ -1033,7 +1029,7 @@ class ResumeAnalysisView(APIView):
             "missingSkills": [s["skill"] if isinstance(s, dict) else s for s in skill_gap.get("missing_skills", [])],
             "strengths": career_insights.get("strengths", []),
             "weaknesses": [s["recommendation"] if isinstance(s, dict) else str(s) for s in career_insights.get("improvement_areas", [])],
-            "improvementTips": improvement_tips if not (job_description and job_description.strip()) else [s["recommendation"] if isinstance(s, dict) else str(s) for s in career_insights.get("improvement_areas", [])],
+            "improvementTips": improvement_tips,
             "resume_analysis": resume_analysis,
             "job_analysis": job_analysis,
             "matching_result": matching_result,
@@ -1044,7 +1040,7 @@ class ResumeAnalysisView(APIView):
             "quality_analysis": quality_analysis,
         }
 
-
+        db.resume_analyses.delete_many({'resume_id': resume_obj_id})
         analysis_doc = {
             'user_id': ObjectId(request.user.id),
             'resume_id': resume_obj_id,
@@ -1071,7 +1067,7 @@ class ResumeAnalysisView(APIView):
             
         # Retrieve analysis results
         analysis = db.resume_analyses.find_one({'resume_id': resume_obj_id})
-        if not analysis:
+        if not analysis or not analysis.get('matching_result'):
             # Fallback to create analysis
             job_description = request.query_params.get("jobDescription", "")
             analysis = self._generate_analysis(request, resume, resume_obj_id, job_description)

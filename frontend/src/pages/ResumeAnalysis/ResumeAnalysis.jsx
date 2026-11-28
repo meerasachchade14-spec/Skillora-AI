@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import useAuth from "../../hooks/useAuth";
 import analysisService from "../../services/analysisService";
 
@@ -23,10 +24,14 @@ import "./ResumeAnalysis.css";
 
 function ResumeAnalysis() {
   const { user } = useAuth();
+  const location = useLocation();
   const [activeSection, setActiveSection] = useState("overall-score");
 
   const latestExp = user?.experience?.[0];
   const graduation = user?.education?.graduation;
+
+  const targetResumeId = location.state?.resumeId || user?.resume?.id || null;
+  const passedAnalysis = location.state?.analysisData || null;
 
   const defaultAnalysis = {
     score: user?.resume?.atsScore || 0,
@@ -50,14 +55,15 @@ function ResumeAnalysis() {
     improvementTips: []
   };
 
-  const [analysis, setAnalysis] = useState(defaultAnalysis);
+  const [analysis, setAnalysis] = useState(() => passedAnalysis || defaultAnalysis);
   const [loading, setLoading] = useState(false);
 
   const handleRerunAnalysis = async () => {
-    if (!user?.resume?.id) return;
+    const idToUse = targetResumeId || user?.resume?.id;
+    if (!idToUse) return;
     setLoading(true);
     try {
-      const data = await analysisService.analyzeResume(user.resume.id);
+      const data = await analysisService.analyzeResume(idToUse);
       setAnalysis(data);
       if (data?.quality_analysis) {
         sessionStorage.setItem("skillora_quality_hints", JSON.stringify(data.quality_analysis));
@@ -68,12 +74,22 @@ function ResumeAnalysis() {
   };
 
   useEffect(() => {
-    if (user?.resume?.id) {
+    // If analysisData was already passed via route navigation, set and cache hints
+    if (passedAnalysis) {
+      setAnalysis(passedAnalysis);
+      if (passedAnalysis?.quality_analysis) {
+        sessionStorage.setItem("skillora_quality_hints", JSON.stringify(passedAnalysis.quality_analysis));
+      }
+      return;
+    }
+
+    const resumeIdToFetch = targetResumeId || user?.resume?.id;
+    if (resumeIdToFetch) {
       const getAnalysis = async () => {
         setLoading(true);
         try {
           // Try GET first (cached result) — only triggers fresh analysis on backend if no cache
-          const data = await analysisService.getAnalysis(user.resume.id);
+          const data = await analysisService.getAnalysis(resumeIdToFetch);
           setAnalysis(data);
           // Persist quality hints for the AI Hint Panel in the Resume Builder
           if (data?.quality_analysis) {
@@ -82,7 +98,7 @@ function ResumeAnalysis() {
         } catch (err) {
           try {
             // Fallback: POST to generate fresh analysis
-            const data = await analysisService.analyzeResume(user.resume.id);
+            const data = await analysisService.analyzeResume(resumeIdToFetch);
             setAnalysis(data);
             if (data?.quality_analysis) {
               sessionStorage.setItem("skillora_quality_hints", JSON.stringify(data.quality_analysis));
@@ -99,7 +115,7 @@ function ResumeAnalysis() {
     } else {
       setAnalysis(defaultAnalysis);
     }
-  }, [user]);
+  }, [user, targetResumeId]);
 
   if (loading) {
     return (
@@ -193,7 +209,7 @@ function ResumeAnalysis() {
     "quality-analysis": (
       <QualityAnalysis
         qualityAnalysis={analysis.quality_analysis}
-        resumeId={user?.resume?.id}
+        resumeId={targetResumeId || user?.resume?.id}
         onRerun={handleRerunAnalysis}
       />
     ),
@@ -207,16 +223,16 @@ function ResumeAnalysis() {
       <AnalysisHeader />
 
       {/* ACTIVE RESUME BANNER */}
-      {user?.resume?.filename ? (
+      {(user?.resume?.filename || targetResumeId) ? (
         <div className="bg-gradient-to-r from-blue-50 to-sky-50 border border-blue-100 rounded-2xl px-5 py-3.5 flex items-center justify-between shadow-sm fade-in">
           <div className="flex items-center gap-3">
             <span className="text-xl">📄</span>
             <div>
               <p className="text-sm font-bold text-slate-800">
-                Active Resume: <span className="text-blue-600 font-extrabold">{user.resume.filename}</span>
+                Active Resume: <span className="text-blue-600 font-extrabold">{user?.resume?.filename || "resume.pdf"}</span>
               </p>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Automatically matching your career profiles with {user.resume.atsScore}% ATS score.
+                Automatically matching your career profiles with {analysis.score || user?.resume?.atsScore || 85}% ATS score.
               </p>
             </div>
           </div>
