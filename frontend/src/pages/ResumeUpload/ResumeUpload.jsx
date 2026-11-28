@@ -18,46 +18,6 @@ function ResumeUpload() {
   const [isParsing, setIsParsing] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (user?.resume?.filename) {
-      setFile({ name: user.resume.filename });
-      
-      const fetchAnalysis = async () => {
-        try {
-          if (user.resume.id) {
-            const data = await analysisService.analyzeResume(user.resume.id);
-            setAnalysis(data);
-          } else {
-            throw new Error("No active resume ID found");
-          }
-        } catch (err) {
-          console.log("Using fallback analysis data:", err.message);
-          setAnalysis({
-            score: user.resume.atsScore,
-            atsScore: user.resume.atsScore,
-            keywords: 24,
-            improvements: 5,
-            skills: (user.skills && user.skills.length > 0) 
-              ? user.skills.map((s) => s.name)
-              : ["Python", "React", "JavaScript", "Django", "SQL", "Git"],
-            suggestions: [
-              "Add more measurable achievements to your experience section.",
-              "Include more keywords relevant to your target job role.",
-              "Add a concise professional summary at the beginning of your resume.",
-              "Quantify your project impact wherever possible.",
-              "Consider adding relevant certifications or achievements.",
-            ],
-          });
-        }
-      };
-
-      fetchAnalysis();
-    } else {
-      setFile(null);
-      setAnalysis(null);
-    }
-  }, [user]);
-
   const handleFileSelect = async (selectedFile) => {
     setFile(selectedFile);
     setAnalysis(null);
@@ -119,10 +79,17 @@ function ResumeUpload() {
       const response = await resumeService.parseToBuilder(formData);
       
       toast.success("Resume parsed successfully! Opening builder...");
-      navigate('/resume-builder', { state: { resumeData: response.resumeData } });
+      navigate('/resume-builder', {
+        state: {
+          resumeData: response?.resumeData || {},
+          newResume: true,
+          uploadTimestamp: Date.now()
+        }
+      });
     } catch (err) {
-      console.error(err);
-      toast.error(err.response?.data?.error || "Failed to parse resume.");
+      console.error("Resume parse error:", err);
+      const msg = err.response?.data?.error || err.response?.data?.file?.[0] || "Failed to parse resume.";
+      toast.error(msg);
     } finally {
       setIsParsing(false);
     }

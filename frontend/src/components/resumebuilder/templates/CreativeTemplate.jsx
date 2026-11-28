@@ -179,14 +179,17 @@ function CreativeTemplate({
 
               <div className="flex flex-wrap gap-2">
 
-                {skills.map((skill, index) => (
-                  <span
-                    key={index}
-                    className="bg-white/20 px-3 py-1 rounded-full text-sm"
-                  >
-                    {skill}
-                  </span>
-                ))}
+                {skills.map((skill, index) => {
+                  const label = typeof skill === "object" && skill !== null ? (skill.name || skill.skill || "") : String(skill || "");
+                  return (
+                    <span
+                      key={index}
+                      className="bg-white/20 px-3 py-1 rounded-full text-sm"
+                    >
+                      {label}
+                    </span>
+                  );
+                })}
 
               </div>
 
@@ -204,21 +207,25 @@ function CreativeTemplate({
 
               <div className="space-y-2">
 
-                {languages.map((lang, index) => (
-                  <div
-                    key={index}
-                    className="bg-white/20 rounded-lg px-3 py-2 text-sm font-medium"
-                  >
-                    {lang.language}
+                {languages.map((lang, index) => {
+                  const langName = typeof lang === "object" && lang !== null ? (lang.language || lang.name || "") : String(lang || "");
+                  const prof = typeof lang === "object" && lang !== null ? lang.proficiency : null;
+                  return (
+                    <div
+                      key={index}
+                      className="bg-white/20 rounded-lg px-3 py-2 text-sm font-medium"
+                    >
+                      {langName}
 
-                    {lang.proficiency && (
-                      <span className="text-white/70">
-                        {" "}
-                        ({lang.proficiency})
-                      </span>
-                    )}
-                  </div>
-                ))}
+                      {prof && (
+                        <span className="text-white/70">
+                          {" "}
+                          ({prof})
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
 
               </div>
 
@@ -297,9 +304,9 @@ function CreativeTemplate({
                   className="mt-5"
                 >
 
-                  {item.position && (
+                  {(item.position || item.role) && (
                     <h3 className="font-bold text-lg">
-                      {item.position}
+                      {item.position || item.role}
                     </h3>
                   )}
 

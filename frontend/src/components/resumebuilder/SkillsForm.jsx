@@ -18,7 +18,7 @@ function SkillsForm({ resumeData, setResumeData }) {
 
     // Prevent duplicate skills
     const alreadyExists = skills.some(
-      (item) => item.toLowerCase() === trimmedSkill.toLowerCase()
+      (item) => (typeof item === "string" ? item : (item?.name || "")).toLowerCase() === trimmedSkill.toLowerCase()
     );
 
     if (alreadyExists) {
@@ -153,29 +153,30 @@ function SkillsForm({ resumeData, setResumeData }) {
 
             <div className="flex flex-wrap gap-3">
 
-              {skills.map((item, index) => (
-
-                <div
-                  key={`${item}-${index}`}
-                  className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-100 text-blue-700 font-semibold text-sm group"
-                >
-
-                  <FaCode className="text-blue-500 text-xs" />
-
-                  <span>{item}</span>
-
-                  <button
-                    type="button"
-                    onClick={() => removeSkill(index)}
-                    className="w-5 h-5 rounded-full flex items-center justify-center text-blue-400 hover:text-red-500 hover:bg-red-50 transition"
-                    title={`Remove ${item}`}
+              {skills.map((item, index) => {
+                const skillLabel = typeof item === "object" && item !== null ? (item.name || item.skill || "") : String(item || "");
+                return (
+                  <div
+                    key={`${skillLabel}-${index}`}
+                    className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-100 text-blue-700 font-semibold text-sm group"
                   >
-                    <FaTimes className="text-xs" />
-                  </button>
 
-                </div>
+                    <FaCode className="text-blue-500 text-xs" />
 
-              ))}
+                    <span>{skillLabel}</span>
+
+                    <button
+                      type="button"
+                      onClick={() => removeSkill(index)}
+                      className="w-5 h-5 rounded-full flex items-center justify-center text-blue-400 hover:text-red-500 hover:bg-red-50 transition"
+                      title={`Remove ${skillLabel}`}
+                    >
+                      <FaTimes className="text-xs" />
+                    </button>
+
+                  </div>
+                );
+              })}
 
             </div>
 

@@ -1692,6 +1692,7 @@ class ResumeParseToBuilderView(APIView):
         timestamp = datetime.utcnow().strftime('%Y%m%d%H%M%S')
         file_name = f"temp_{timestamp}_{file_obj.name}"
         file_path = os.path.join('temp_resumes', file_name)
+        file_obj.seek(0)
         saved_path = default_storage.save(file_path, ContentFile(file_obj.read()))
 
         try:

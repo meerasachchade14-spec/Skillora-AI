@@ -28,6 +28,7 @@ import CustomSectionForm from "../../components/resumebuilder/CustomSectionForm"
 import ResumePreview from "../../components/resumebuilder/ResumePreview";
 import DownloadResume from "../../components/resumebuilder/DownloadResume";
 import AIHintPanel from "../../components/resumebuilder/AIHintPanel";
+import ErrorBoundary from "../../components/common/ErrorBoundary";
 import { FaBars } from "react-icons/fa";
 const steps = [
   "Personal",
@@ -98,20 +99,56 @@ export default function ResumeBuilder() {
     customSections: [],
   };
 
+  const normalizeResumeData = (raw) => {
+    if (!raw || typeof raw !== "object") return { ...defaultResumeData };
+    return {
+      ...defaultResumeData,
+      ...raw,
+      personal: raw.personal && typeof raw.personal === "object" ? { ...raw.personal } : {},
+      education: Array.isArray(raw.education) ? raw.education : [],
+      experience: Array.isArray(raw.experience) ? raw.experience : [],
+      projects: Array.isArray(raw.projects) ? raw.projects : [],
+      skills: Array.isArray(raw.skills)
+        ? raw.skills
+            .map((s) => {
+              if (typeof s === "string") return s.trim();
+              if (s && typeof s === "object") return (s.name || s.skill || s.title || "").trim();
+              return "";
+            })
+            .filter(Boolean)
+        : [],
+      certifications: Array.isArray(raw.certifications) ? raw.certifications : [],
+      languages: Array.isArray(raw.languages) ? raw.languages : [],
+      achievements: Array.isArray(raw.achievements) ? raw.achievements : [],
+      volunteer: Array.isArray(raw.volunteer) ? raw.volunteer : [],
+      customSections: Array.isArray(raw.customSections) ? raw.customSections : [],
+    };
+  };
+
   const [resumeData, setResumeData] = useState(() => {
     if (location.state?.resumeData) {
-      // Merge with default to ensure all arrays exist even if parser missed them
-      return { ...defaultResumeData, ...location.state.resumeData };
+      return normalizeResumeData(location.state.resumeData);
     }
     return defaultResumeData;
   });
+
+  // Synchronize state when a new resume is passed via location.state (e.g. sequential uploads)
+  useEffect(() => {
+    if (location.state?.resumeData) {
+      setResumeData(normalizeResumeData(location.state.resumeData));
+      setResumeId(location.state.resumeId || null);
+      setIsEditing(Boolean(location.state.resumeId));
+      const start = location.state?.startStep;
+      setCurrentStep((typeof start === "number" && start >= 0 && start < steps.length) ? start : 0);
+    }
+  }, [location.key, location.state?.uploadTimestamp]);
 
   useEffect(() => {
     if (!location.state?.resumeData && !location.state?.newResume && user?.resume?.id) {
       resumeService.getResumeDetails(user.resume.id)
         .then((details) => {
           if (details && details.resumeData && Object.keys(details.resumeData).length > 0) {
-            setResumeData((prev) => ({ ...defaultResumeData, ...details.resumeData }));
+            setResumeData(normalizeResumeData(details.resumeData));
             setResumeId(user.resume.id);
             setIsEditing(true);
           }
@@ -120,7 +157,7 @@ export default function ResumeBuilder() {
           console.log("Could not load user active resume into builder:", err.message);
         });
     }
-  }, [user]);
+  }, [user, location.state?.resumeData, location.state?.newResume]);
 
   const generatePdfBlob = async () => {
     try {
@@ -474,7 +511,13 @@ export default function ResumeBuilder() {
               <div className="p-6">
 
                 <div className="min-h-125">
-                  {renderStep()}
+                  <ErrorBoundary
+                    title="Form Error"
+                    message="An error occurred rendering this section of the resume form."
+                    onReset={() => setCurrentStep(0)}
+                  >
+                    {renderStep()}
+                  </ErrorBoundary>
                 </div>
 
 
@@ -588,14 +631,17 @@ export default function ResumeBuilder() {
 
 
               <div className="p-4">
-
-                <ResumePreview
-                  resumeData={resumeData}
-                  template={template}
-                  theme={theme}
-                  font={font}
-                />
-
+                <ErrorBoundary
+                  title="Preview Render Error"
+                  message="Could not render the live resume preview. Please check your entered details."
+                >
+                  <ResumePreview
+                    resumeData={resumeData}
+                    template={template}
+                    theme={theme}
+                    font={font}
+                  />
+                </ErrorBoundary>
               </div>
 
             </div>

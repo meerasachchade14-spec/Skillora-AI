@@ -224,7 +224,7 @@ function ProfessionalTemplate({
                   <div className="flex justify-between gap-4">
                     <div>
                       <h3 className="font-bold text-lg text-slate-900">
-                        {exp.position}
+                        {exp.position || exp.role}
                       </h3>
 
                       <p
@@ -323,19 +323,22 @@ function ProfessionalTemplate({
             />
 
             <div className="flex flex-wrap gap-3 mt-5">
-              {skills.map((skill, index) => (
-                <span
-                  key={index}
-                  className="px-4 py-2 rounded-lg border font-medium"
-                  style={{
-                    backgroundColor: activeTheme.bgLight,
-                    borderColor: activeTheme.border,
-                    color: activeTheme.text,
-                  }}
-                >
-                  {skill}
-                </span>
-              ))}
+              {skills.map((skill, index) => {
+                const label = typeof skill === "object" && skill !== null ? (skill.name || skill.skill || "") : String(skill || "");
+                return (
+                  <span
+                    key={index}
+                    className="px-4 py-2 rounded-lg border font-medium"
+                    style={{
+                      backgroundColor: activeTheme.bgLight,
+                      borderColor: activeTheme.border,
+                      color: activeTheme.text,
+                    }}
+                  >
+                    {label}
+                  </span>
+                );
+              })}
             </div>
           </section>
         )}
@@ -397,21 +400,27 @@ function ProfessionalTemplate({
             />
 
             <div className="flex flex-wrap gap-3 mt-4">
-              {languages.map((lang, index) => (
-                <span
-                  key={index}
-                  className="px-4 py-2 rounded-lg border"
-                  style={{
-                    backgroundColor: activeTheme.bgLight,
-                    borderColor: activeTheme.border,
-                  }}
-                >
-                  <strong>{lang.language}</strong>{" "}
-                  <span className="text-slate-600">
-                    ({lang.proficiency})
+              {languages.map((lang, index) => {
+                const langName = typeof lang === "object" && lang !== null ? (lang.language || lang.name || "") : String(lang || "");
+                const prof = typeof lang === "object" && lang !== null ? lang.proficiency : null;
+                return (
+                  <span
+                    key={index}
+                    className="px-4 py-2 rounded-lg border"
+                    style={{
+                      backgroundColor: activeTheme.bgLight,
+                      borderColor: activeTheme.border,
+                    }}
+                  >
+                    <strong>{langName}</strong>{" "}
+                    {prof && (
+                      <span className="text-slate-600">
+                        ({prof})
+                      </span>
+                    )}
                   </span>
-                </span>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

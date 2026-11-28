@@ -3,6 +3,7 @@ import { Outlet } from "react-router-dom";
 import { toast, Toaster } from "react-hot-toast";
 import DashboardNavbar from "../components/dashboard/DashboardNavbar";
 import Sidebar from "../components/dashboard/Sidebar";
+import ErrorBoundary from "../components/common/ErrorBoundary";
 import useAuth from "../hooks/useAuth";
 import authService from "../services/authService";
 
@@ -84,7 +85,12 @@ function DashboardLayout() {
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
           <div className="max-w-[1700px] mx-auto">
-            <Outlet />
+            <ErrorBoundary
+              title="Page Error"
+              message="Something went wrong while displaying this page. Please try refreshing or re-uploading."
+            >
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </main>
       </div>

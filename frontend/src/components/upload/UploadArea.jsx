@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { toast } from "react-hot-toast";
 import {
   FaCloudUploadAlt,
   FaFileAlt,
@@ -27,11 +28,13 @@ function UploadArea({ onFileSelect }) {
 
     if (!isValidFile) {
       toast.error("Please upload a PDF or DOCX file.");
+      if (inputRef.current) inputRef.current.value = "";
       return;
     }
 
     if (selectedFile.size > maxSize) {
-      toast.error("File size must be less than 5 MB.");
+      toast.error("File size must be less than 5 MB.");
+      if (inputRef.current) inputRef.current.value = "";
       return;
     }
 
@@ -40,7 +43,14 @@ function UploadArea({ onFileSelect }) {
   };
 
   const handleInputChange = (e) => {
-    handleFile(e.target.files[0]);
+    const selected = e.target.files?.[0];
+    // Reset file input value so selecting the same file again triggers onChange
+    if (e.target) {
+      e.target.value = "";
+    }
+    if (selected) {
+      handleFile(selected);
+    }
   };
 
   const handleDrop = (e) => {
@@ -48,9 +58,10 @@ function UploadArea({ onFileSelect }) {
 
     setIsDragging(false);
 
-    const droppedFile = e.dataTransfer.files[0];
-
-    handleFile(droppedFile);
+    const droppedFile = e.dataTransfer.files?.[0];
+    if (droppedFile) {
+      handleFile(droppedFile);
+    }
   };
 
   const removeFile = () => {
@@ -64,6 +75,7 @@ function UploadArea({ onFileSelect }) {
   };
 
   const formatFileSize = (bytes) => {
+    if (!bytes || isNaN(bytes)) return "";
     if (bytes < 1024 * 1024) {
       return `${(bytes / 1024).toFixed(1)} KB`;
     }

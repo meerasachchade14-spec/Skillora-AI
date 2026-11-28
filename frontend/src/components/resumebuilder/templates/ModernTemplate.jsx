@@ -291,18 +291,21 @@ function ModernTemplate({ resumeData, theme = "blue", font = "Poppins" }) {
             </h2>
 
             <div className="flex flex-wrap gap-2 mt-4">
-              {skills.map((skill, index) => (
-                <span
-                  key={index}
-                  className="px-4 py-2 rounded-full text-sm font-medium"
-                  style={{
-                    backgroundColor: activeTheme.bgLight,
-                    color: activeTheme.text,
-                  }}
-                >
-                  {skill}
-                </span>
-              ))}
+              {skills.map((skill, index) => {
+                const label = typeof skill === "object" && skill !== null ? (skill.name || skill.skill || "") : String(skill || "");
+                return (
+                  <span
+                    key={index}
+                    className="px-4 py-2 rounded-full text-sm font-medium"
+                    style={{
+                      backgroundColor: activeTheme.bgLight,
+                      color: activeTheme.text,
+                    }}
+                  >
+                    {label}
+                  </span>
+                );
+              })}
             </div>
           </section>
         )}
@@ -366,19 +369,23 @@ function ModernTemplate({ resumeData, theme = "blue", font = "Poppins" }) {
             </h2>
 
             <div className="flex flex-wrap gap-2 mt-4">
-              {languages.map((lang, index) => (
-                <span
-                  key={index}
-                  className="px-3 py-2 rounded-full font-medium"
-                  style={{
-                    backgroundColor: activeTheme.bgLight,
-                    color: activeTheme.text,
-                  }}
-                >
-                  {lang.language}
-                  {lang.proficiency && ` (${lang.proficiency})`}
-                </span>
-              ))}
+              {languages.map((lang, index) => {
+                const langName = typeof lang === "object" && lang !== null ? (lang.language || lang.name || "") : String(lang || "");
+                const prof = typeof lang === "object" && lang !== null ? lang.proficiency : null;
+                return (
+                  <span
+                    key={index}
+                    className="px-3 py-2 rounded-full font-medium"
+                    style={{
+                      backgroundColor: activeTheme.bgLight,
+                      color: activeTheme.text,
+                    }}
+                  >
+                    {langName}
+                    {prof && ` (${prof})`}
+                  </span>
+                );
+              })}
             </div>
           </section>
         )}
