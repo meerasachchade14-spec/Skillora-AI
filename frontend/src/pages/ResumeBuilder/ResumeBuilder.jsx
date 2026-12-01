@@ -69,6 +69,7 @@ export default function ResumeBuilder() {
   });
 
   const [resumeId, setResumeId] = useState(location.state?.resumeId || null);
+  const [resumeName, setResumeName] = useState(location.state?.resumeName || "");
   const [isEditing, setIsEditing] = useState(Boolean(location.state?.isEditing || location.state?.resumeId));
   const [isSaving, setIsSaving] = useState(false);
 
@@ -137,6 +138,7 @@ export default function ResumeBuilder() {
     if (location.state?.resumeData) {
       setResumeData(normalizeResumeData(location.state.resumeData));
       setResumeId(location.state.resumeId || null);
+      setResumeName(location.state.resumeName || "");
       setIsEditing(Boolean(location.state.resumeId));
       const start = location.state?.startStep;
       setCurrentStep((typeof start === "number" && start >= 0 && start < steps.length) ? start : 0);
@@ -150,6 +152,7 @@ export default function ResumeBuilder() {
           if (details && details.resumeData && Object.keys(details.resumeData).length > 0) {
             setResumeData(normalizeResumeData(details.resumeData));
             setResumeId(user.resume.id);
+            setResumeName(details.name || details.resumeName || details.filename || "");
             setIsEditing(true);
           }
         })
@@ -865,10 +868,13 @@ export default function ResumeBuilder() {
               resumeData={resumeData}
               isEditing={isEditing}
               resumeId={resumeId}
-              onSaved={(newId) => {
+              resumeName={resumeName}
+              onSaved={(newId, newName) => {
                 setResumeId(newId);
                 setIsEditing(true);
+                if (newName) setResumeName(newName);
               }}
+              onClose={() => setShowDownload(false)}
             />
 
           </div>

@@ -74,7 +74,8 @@ function ResumeHistory() {
     if (resume?.fileUrl) {
       const link = document.createElement("a");
       link.href = resume.fileUrl;
-      link.download = resume.name || resume.filename || "resume.pdf";
+      const rawName = resume.filename || resume.name || "resume.pdf";
+      link.download = /\.(pdf|docx?)$/i.test(rawName) ? rawName : `${rawName}.pdf`;
       link.target = "_blank";
       document.body.appendChild(link);
       link.click();
@@ -100,7 +101,8 @@ function ResumeHistory() {
           state: {
             resumeData: details.resumeData,
             isEditing: true,
-            resumeId: resume.id
+            resumeId: resume.id,
+            resumeName: details.name || details.resumeName || resume.name || ""
           }
         });
       } else {

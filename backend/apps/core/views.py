@@ -480,7 +480,8 @@ class ResumeUploadView(APIView):
         except PermissionError:
             default_storage.delete(saved_path)
             return Response({"error": "Invalid file path."}, status=status.HTTP_400_BAD_REQUEST)
-        full_url = request.build_absolute_uri(settings.MEDIA_URL + saved_path)
+        full_url = request.build_absolute_uri(settings.MEDIA_URL + saved_path.replace("\\", "/"))
+        resume_name = (request.data.get('resumeName') or request.data.get('name') or '').strip() or file_obj.name
 
         # Clean old file if updating
         if existing_resume and existing_resume.get('file_path'):
@@ -525,6 +526,7 @@ class ResumeUploadView(APIView):
                 {'_id': existing_resume['_id']},
                 {'$set': {
                     'filename': file_obj.name,
+                    'resumeName': resume_name,
                     'atsScore': ats_score,
                     'uploadDate': upload_date,
                     'file_path': saved_path,
@@ -540,12 +542,14 @@ class ResumeUploadView(APIView):
             resume_doc = {
                 'user_id': ObjectId(request.user.id),
                 'filename': file_obj.name,
+                'resumeName': resume_name,
                 'atsScore': ats_score,
                 'uploadDate': upload_date,
                 'file_path': saved_path,
                 'file_url': full_url,
                 'resumeData': extracted_info,
-                'created_at': datetime.utcnow()
+                'created_at': datetime.utcnow(),
+                'updated_at': datetime.utcnow()
             }
             db.resumes.insert_one(resume_doc)
             resume_id = str(resume_doc['_id'])
@@ -566,6 +570,7 @@ class ResumeUploadView(APIView):
             {'$set': {
                 'resume': {
                     'id': resume_id,
+                    'name': resume_name,
                     'filename': file_obj.name,
                     'atsScore': ats_score,
                     'uploadDate': upload_date,
@@ -584,6 +589,8 @@ class ResumeUploadView(APIView):
             "message": "Resume updated successfully." if existing_resume else "Resume uploaded successfully.",
             "resume": {
                 "id": resume_id,
+                "name": resume_name,
+                "resumeName": resume_name,
                 "filename": file_obj.name,
                 "atsScore": ats_score,
                 "uploadDate": upload_date,
@@ -608,9 +615,11 @@ class ResumeListView(APIView):
         
         resumes_list = []
         for doc in cursor:
+            display_name = doc.get('resumeName') or doc.get('filename')
             resumes_list.append({
                 "id": str(doc['_id']),
-                "name": doc.get('filename'),
+                "name": display_name,
+                "resumeName": display_name,
                 "filename": doc.get('filename'),
                 "date": doc.get('uploadDate'),
                 "uploadDate": doc.get('uploadDate'),
@@ -673,8 +682,11 @@ class ResumeDetailView(APIView):
             else:
                 resume_data = {}
                 
+        display_name = resume.get('resumeName') or resume.get('filename')
         return Response({
             "id": str(resume['_id']),
+            "name": display_name,
+            "resumeName": display_name,
             "filename": resume.get('filename'),
             "uploadDate": resume.get('uploadDate'),
             "fileUrl": resume.get('file_url'),
@@ -708,6 +720,9 @@ class ResumeDetailView(APIView):
         update_fields = {'updated_at': datetime.utcnow()}
         if resume_data:
             update_fields['resumeData'] = resume_data
+        resume_name = (request.data.get('resumeName') or request.data.get('name') or '').strip()
+        if resume_name:
+            update_fields['resumeName'] = resume_name
             
         file_obj = request.FILES.get('file')
         if file_obj:
@@ -726,11 +741,13 @@ class ResumeDetailView(APIView):
             except PermissionError:
                 default_storage.delete(saved_path)
                 return Response({"error": "Invalid file path."}, status=status.HTTP_400_BAD_REQUEST)
-            full_url = request.build_absolute_uri(settings.MEDIA_URL + saved_path)
+            full_url = request.build_absolute_uri(settings.MEDIA_URL + saved_path.replace("\\", "/"))
             
             update_fields['file_path'] = saved_path
             update_fields['file_url'] = full_url
             update_fields['filename'] = file_obj.name
+            if not resume_name and not resume.get('resumeName'):
+                update_fields['resumeName'] = file_obj.name
             
         # Recalculate score and extract skills from the latest saved resume data
         from apps.core.ai.skill_extractor import extract_skills
@@ -783,11 +800,13 @@ class ResumeDetailView(APIView):
                 updated_skills.append({'name': s})
                 current_skill_names.append(s.lower())
 
+        display_name = updated_resume.get('resumeName') or updated_resume.get('filename')
         user_update = {
             'skills': updated_skills,
             'updated_at': datetime.utcnow(),
             'resume': {
                 'id': resume_id,
+                'name': display_name,
                 'filename': updated_resume.get('filename') or (file_obj.name if file_obj else 'resume.pdf'),
                 'atsScore': ats_score,
                 'uploadDate': updated_resume.get('uploadDate') or datetime.utcnow().strftime('%d %B %Y'),
@@ -802,6 +821,8 @@ class ResumeDetailView(APIView):
             "message": "Resume updated successfully.",
             "resume": {
                 "id": resume_id,
+                "name": display_name,
+                "resumeName": display_name,
                 "filename": updated_resume.get('filename'),
                 "atsScore": updated_resume.get('atsScore'),
                 "uploadDate": updated_resume.get('uploadDate'),

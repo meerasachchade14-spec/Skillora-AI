@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import useAuth from "../../hooks/useAuth";
 import authService from "../../services/authService";
-import resumeService from "../../services/resumeService";
 import Skills from "../../components/profile/Skills";
 import AIProfileInsights from "../../components/profile/AIProfileInsights";
 import ResumeHistory from "../../components/profile/ResumeHistory";
@@ -18,14 +17,12 @@ import {
   FaGraduationCap,
   FaBriefcase,
   FaProjectDiagram,
-  FaFilePdf,
   FaLock,
   FaSignOutAlt,
   FaTrash,
   FaBug,
   FaCamera,
   FaUpload,
-  FaDownload,
   FaEye,
   FaCalendarAlt,
   FaEdit,
@@ -47,7 +44,6 @@ function Profile() {
   const navigate = useNavigate();
   const { user, logout, updateUser } = useAuth();
   const fileInputRef = useRef(null);
-  const resumeInputRef = useRef(null);
 
   // --- Modal & Edit States ---
   const [isEditingPersonalInfo, setIsEditingPersonalInfo] = useState(false);
@@ -394,85 +390,6 @@ function Profile() {
     const updated = [...certificationsForm];
     updated[index] = { ...updated[index], [field]: value };
     setCertificationsForm(updated);
-  };
-
-  // --- Resume Manager Logic ---
-  const triggerResumeUpload = () => {
-    resumeInputRef.current.click();
-  };
-
-  const handleResumeChange = async (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const allowedExtensions = [".pdf", ".docx", ".doc"];
-      const ext = file.name.substring(file.name.lastIndexOf(".")).toLowerCase();
-      if (!allowedExtensions.includes(ext) && file.type !== "application/pdf") {
-        toast.error("Please upload a PDF or DOCX format resume.");
-        return;
-      }
-      const loadToast = toast.loading("Uploading and analyzing resume...");
-      try {
-        const formData = new FormData();
-        formData.append("file", file);
-        const response = await resumeService.uploadResume(formData);
-        toast.dismiss(loadToast);
-        if (response && response.user) {
-          updateUser(response.user);
-        }
-        const score = response?.resume?.atsScore || 85;
-        toast.success(`Resume uploaded! ATS Score: ${score}%`);
-      } catch (err) {
-        toast.dismiss(loadToast);
-        console.error("Error uploading resume:", err);
-        const errMsg = err?.response?.data?.error || err?.response?.data?.file?.[0] || "Failed to upload resume.";
-        toast.error(typeof errMsg === "string" ? errMsg : "Failed to upload resume.");
-      } finally {
-        if (resumeInputRef.current) {
-          resumeInputRef.current.value = "";
-        }
-      }
-    }
-  };
-
-  const handleDownloadResume = () => {
-    if (!user?.resume?.fileUrl && !user?.resume?.filename) {
-      toast.error("No resume available to download.");
-      return;
-    }
-    if (user?.resume?.fileUrl) {
-      const link = document.createElement("a");
-      link.href = user.resume.fileUrl;
-      link.download = user.resume.filename || "resume.pdf";
-      link.target = "_blank";
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      toast.success("Resume download initiated.");
-    } else {
-      toast.error("Resume file download link is not available.");
-    }
-  };
-
-  const handleDeleteResume = async () => {
-    if (!user?.resume?.id) {
-      updateUser({ ...user, resume: {} });
-      toast.success("Resume deleted successfully.");
-      return;
-    }
-    const loadToast = toast.loading("Deleting resume...");
-    try {
-      await resumeService.deleteResume(user.resume.id);
-      toast.dismiss(loadToast);
-      updateUser({
-        ...user,
-        resume: {}
-      });
-      toast.success("Resume deleted successfully.");
-    } catch (err) {
-      toast.dismiss(loadToast);
-      console.error("Error deleting resume:", err);
-      toast.error("Failed to delete resume.");
-    }
   };
 
 
@@ -1770,100 +1687,8 @@ function Profile() {
 
         {/* ================= RIGHT COLUMN (~65% -> lg:col-span-8) ================= */}
         <div className="lg:col-span-8 space-y-6">
-          
-          {/* 1. Resume Manager Card */}
-          <div className="bg-white rounded-2xl shadow-sm p-6 border border-slate-100 relative">
-            <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-100 text-left">
-              <div className="w-10 h-10 rounded-xl bg-red-50 text-red-500 flex items-center justify-center text-lg border border-red-100 shadow-xs">
-                <FaFilePdf />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-slate-800 tracking-tight">
-                  Resume Manager
-                </h2>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">
-                  Analyze and manage your professional curriculum vitae
-                </p>
-              </div>
-            </div>
 
-            {user?.resume?.filename ? (
-              <div className="space-y-4 text-left">
-                <div className="bg-slate-50/50 border border-slate-200 rounded-xl p-4 relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="absolute top-0 left-0 h-full w-1 bg-gradient-to-b from-blue-500 to-sky-400" />
-                  <div className="space-y-1 pl-2">
-                    <h3 className="font-bold text-slate-800 truncate text-xs max-w-[320px]">
-                      {user.resume.filename}
-                    </h3>
-                    <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">
-                      Uploaded: {user.resume.uploadDate}
-                    </span>
-                  </div>
-
-                  {/* ATS Score Indicator */}
-                  {user.resume.atsScore && (
-                    <div className="min-w-[180px] bg-white border border-slate-100 rounded-xl p-3 shadow-2xs">
-                      <div className="flex justify-between items-center text-[10px] font-bold text-slate-500 mb-1">
-                        <span>ATS Score Assessment</span>
-                        <span className="text-green-600 font-bold text-xs">
-                          {user.resume.atsScore}%
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-sky-400 to-green-500 transition-all duration-700"
-                          style={{ width: `${user.resume.atsScore}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 text-xs font-bold">
-                  <button
-                    onClick={() => navigate("/resume-analysis")}
-                    className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition cursor-pointer border border-blue-100 outline-none"
-                  >
-                    <FaEye size={11} /> View Analysis
-                  </button>
-                  <button
-                    onClick={handleDownloadResume}
-                    className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-green-50 text-green-600 hover:bg-green-600 hover:text-white transition cursor-pointer border border-green-100 outline-none"
-                  >
-                    <FaDownload size={11} /> Download
-                  </button>
-                  <button
-                    onClick={handleDeleteResume}
-                    className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-red-50 text-red-600 hover:bg-red-600 hover:text-white transition cursor-pointer border border-red-100 outline-none"
-                  >
-                    <FaTrash size={11} /> Delete
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="bg-slate-50/50 border-2 border-dashed border-slate-200 rounded-xl p-6 text-center">
-                <p className="text-slate-400 text-xs font-medium">
-                  No resume uploaded yet. Upload your PDF resume to generate AI insights.
-                </p>
-              </div>
-            )}
-
-            <button
-              onClick={triggerResumeUpload}
-              className="w-full mt-4 flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-sky-500 to-blue-600 text-white rounded-xl font-bold shadow-xs hover:brightness-105 transition cursor-pointer border-0 outline-none text-xs tracking-wide"
-            >
-              <FaUpload size={12} /> Upload New Resume (PDF)
-            </button>
-            <input
-              type="file"
-              ref={resumeInputRef}
-              onChange={handleResumeChange}
-              accept=".pdf,.docx,.doc"
-              className="hidden"
-            />
-          </div>
-
-          {/* 1.1 Resume History Card */}
+          {/* 1. Resume History Card */}
           <ResumeHistory />
 
           {/* 2. Skills Overview Card */}
