@@ -1,3 +1,4 @@
+from bson import ObjectId
 from django.contrib.auth.hashers import make_password, check_password
 from rest_framework import status
 from rest_framework.views import APIView
@@ -47,13 +48,12 @@ def get_user_profile_response_dict(user_doc):
 
 
 class RegisterView(APIView):
-# Duplicate RegisterView block removed
-
     """
     POST /api/auth/register/
     Registers a new user, hashes the password, stores in MongoDB,
     generates an OTP and sends it via email.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -125,6 +125,7 @@ class RefreshTokenView(APIView):
     POST /api/auth/refresh-token/
     Accepts a valid refresh JWT and returns a new access token (and a new refresh token).
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -140,13 +141,22 @@ class RefreshTokenView(APIView):
         except jwt.InvalidTokenError:
             return Response({"error": "Invalid refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
 
-        # Generate new access (and optionally new refresh) token
         email = payload.get('email')
         user_id = payload.get('user_id')
+        if not user_id:
+            return Response({"error": "Invalid refresh token payload."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        db = get_db()
+        try:
+            user = db.users.find_one({'_id': ObjectId(user_id)})
+        except Exception:
+            return Response({"error": "Invalid user identifier in refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if not user or not user.get('is_verified', False) or not user.get('is_active', True):
+            return Response({"error": "User session is no longer valid. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
+
         token_pair = generate_jwt_token(email, user_id)
-        access = token_pair['access']
-        refresh = token_pair['refresh']
-        return Response({"access_token": access, "refresh_token": refresh}, status=status.HTTP_200_OK)
+        return Response({"access_token": token_pair['access'], "refresh_token": token_pair['refresh']}, status=status.HTTP_200_OK)
 
 
 class VerifyOtpView(APIView):
@@ -155,6 +165,7 @@ class VerifyOtpView(APIView):
     Verifies registration or social MFA OTPs.
     If valid, marks the user verified and issues a JWT auth token.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -189,41 +200,13 @@ class VerifyOtpView(APIView):
                     "message": "OTP verified successfully.",
                     "access_token": access,
                     "refresh_token": refresh,
+                    "token": access,  # backward compatibility
                     "user": get_user_profile_response_dict(user)
                 }, status=status.HTTP_200_OK)
                 
             return Response({"error": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)
             
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-class RefreshTokenView(APIView):
-    """
-    POST /api/auth/refresh-token/
-    Accepts a valid refresh JWT and returns a new access token (and a new refresh token).
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        refresh_token = request.data.get('refresh')
-        if not refresh_token:
-            return Response({"error": "Refresh token is required."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            payload = jwt.decode(refresh_token, settings.SECRET_KEY, algorithms=['HS256'])
-            if payload.get('type') != 'refresh':
-                raise jwt.InvalidTokenError('Not a refresh token')
-        except jwt.ExpiredSignatureError:
-            return Response({"error": "Refresh token has expired. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
-        except jwt.InvalidTokenError:
-            return Response({"error": "Invalid refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
-
-        # Generate new access (and optionally new refresh) token
-        email = payload.get('email')
-        user_id = payload.get('user_id')
-        token_pair = generate_jwt_token(email, user_id)
-        access = token_pair['access']
-        refresh = token_pair['refresh']
-        return Response({"access_token": access, "refresh_token": refresh}, status=status.HTTP_200_OK)
-
 
 class LoginView(APIView):
     """
@@ -232,6 +215,7 @@ class LoginView(APIView):
     Returns JWT if verified.
     If account is not verified, automatically resends OTP and returns 403.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -284,41 +268,13 @@ class LoginView(APIView):
             
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-class RefreshTokenView(APIView):
-    """
-    POST /api/auth/refresh-token/
-    Accepts a valid refresh JWT and returns a new access token (and a new refresh token).
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        refresh_token = request.data.get('refresh')
-        if not refresh_token:
-            return Response({"error": "Refresh token is required."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            payload = jwt.decode(refresh_token, settings.SECRET_KEY, algorithms=['HS256'])
-            if payload.get('type') != 'refresh':
-                raise jwt.InvalidTokenError('Not a refresh token')
-        except jwt.ExpiredSignatureError:
-            return Response({"error": "Refresh token has expired. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
-        except jwt.InvalidTokenError:
-            return Response({"error": "Invalid refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
-
-        # Generate new access (and optionally new refresh) token
-        email = payload.get('email')
-        user_id = payload.get('user_id')
-        token_pair = generate_jwt_token(email, user_id)
-        access = token_pair['access']
-        refresh = token_pair['refresh']
-        return Response({"access_token": access, "refresh_token": refresh}, status=status.HTTP_200_OK)
-
-
 class SendOtpView(APIView):
     """
     POST /api/auth/send-otp/
     General endpoint to manually request/resend OTP codes.
     Accepts: email, otp_type ('registration', 'forgot_password', 'google_mfa', 'github_mfa').
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -361,6 +317,7 @@ class ForgotPasswordView(APIView):
     POST /api/auth/forgot-password/
     Requests a password reset by email. Generates and sends 'forgot_password' OTP.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -399,6 +356,7 @@ class VerifyResetOtpView(APIView):
     Verifies the password-reset OTP.
     If valid, returns a temporary reset_token (JWT) to reset the password in the next step.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -428,6 +386,7 @@ class ResetPasswordView(APIView):
     POST /api/auth/reset-password/
     Resets user password in MongoDB using a verified reset_token.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -476,6 +435,7 @@ class GoogleAuthView(APIView):
     Continues authentication with Google.
     Handles secondary phone number verification if required.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -599,41 +559,13 @@ class GoogleAuthView(APIView):
                 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-class RefreshTokenView(APIView):
-    """
-    POST /api/auth/refresh-token/
-    Accepts a valid refresh JWT and returns a new access token (and a new refresh token).
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        refresh_token = request.data.get('refresh')
-        if not refresh_token:
-            return Response({"error": "Refresh token is required."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            payload = jwt.decode(refresh_token, settings.SECRET_KEY, algorithms=['HS256'])
-            if payload.get('type') != 'refresh':
-                raise jwt.InvalidTokenError('Not a refresh token')
-        except jwt.ExpiredSignatureError:
-            return Response({"error": "Refresh token has expired. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
-        except jwt.InvalidTokenError:
-            return Response({"error": "Invalid refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
-
-        # Generate new access (and optionally new refresh) token
-        email = payload.get('email')
-        user_id = payload.get('user_id')
-        token_pair = generate_jwt_token(email, user_id)
-        access = token_pair['access']
-        refresh = token_pair['refresh']
-        return Response({"access_token": access, "refresh_token": refresh}, status=status.HTTP_200_OK)
-
-
 class GithubAuthView(APIView):
     """
     POST /api/auth/github/
     Continues authentication with GitHub.
     Handles secondary phone number verification if required.
     """
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -755,35 +687,6 @@ class GithubAuthView(APIView):
                 }, status=status.HTTP_201_CREATED)
                 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-class RefreshTokenView(APIView):
-    """
-    POST /api/auth/refresh-token/
-    Accepts a valid refresh JWT and returns a new access token (and a new refresh token).
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        refresh_token = request.data.get('refresh')
-        if not refresh_token:
-            return Response({"error": "Refresh token is required."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            payload = jwt.decode(refresh_token, settings.SECRET_KEY, algorithms=['HS256'])
-            if payload.get('type') != 'refresh':
-                raise jwt.InvalidTokenError('Not a refresh token')
-        except jwt.ExpiredSignatureError:
-            return Response({"error": "Refresh token has expired. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
-        except jwt.InvalidTokenError:
-            return Response({"error": "Invalid refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
-
-        # Generate new access (and optionally new refresh) token
-        email = payload.get('email')
-        user_id = payload.get('user_id')
-        token_pair = generate_jwt_token(email, user_id)
-        access = token_pair['access']
-        refresh = token_pair['refresh']
-        return Response({"access_token": access, "refresh_token": refresh}, status=status.HTTP_200_OK)
-
 
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]

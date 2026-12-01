@@ -136,6 +136,9 @@ def test_resume_workflows():
     get_a_data = get_a_resp.data
     assert get_a_data.get("score") > 0, "ATS score must be > 0"
     assert get_a_data.get("summary", {}).get("name") == "Meera Thakkar"
+    assert isinstance(get_a_data.get("summary", {}).get("professionalSummary"), str)
+    assert "Meera Thakkar" in get_a_data.get("summary", {}).get("professionalSummary", "")
+    assert "Skillora AI Platform" in get_a_data.get("summary", {}).get("professionalSummary", "")
     assert get_a_data.get("matching_result") is not None
     assert len(get_a_data.get("skills", [])) >= 5
     assert len(get_a_data.get("strengths", [])) > 0
@@ -190,6 +193,9 @@ def test_resume_workflows():
     analysis_b = analysis_b_resp.data
     assert analysis_b.get("matching_result") is not None
     assert analysis_b.get("quality_analysis") is not None
+    assert analysis_b.get("summary", {}).get("name") == "Alex Rivera"
+    assert isinstance(analysis_b.get("summary", {}).get("professionalSummary"), str)
+    assert "Alex Rivera" in analysis_b.get("summary", {}).get("professionalSummary", "")
     print(f"    Workflow B verified: ATS Score {analysis_b.get('score')}%, Skills: {len(analysis_b.get('skills', []))}")
 
     # =========================================================================

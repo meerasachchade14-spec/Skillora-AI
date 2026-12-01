@@ -25,6 +25,12 @@ from apps.core.ai.skill_intelligence import (
 
 from apps.core.ai.career_insights import (
     generate_career_insights,
+    generate_resume_summary,
+)
+
+from apps.core.ai.job_role_taxonomy import (
+    JOB_ROLE_TAXONOMY,
+    match_roles_for_skills,
 )
 
 from apps.core.ai.learning_roadmap import (
@@ -94,6 +100,27 @@ def analyze_resume_with_job(
     # -------------------------------------------------
     # Step 4: Analyze Job Description
     # -------------------------------------------------
+
+    if not job_description or not job_description.strip():
+        matched_roles = match_roles_for_skills(resume_skills.get("skills", []))
+        top_role = matched_roles[0]["role"] if matched_roles else None
+        if top_role and top_role in JOB_ROLE_TAXONOMY:
+            role_info = JOB_ROLE_TAXONOMY[top_role]
+            role_title = top_role.replace("-", " ").title()
+            req_skills = ", ".join(role_info.get("required_skills", []))
+            pref_skills = ", ".join(role_info.get("preferred_skills", []))
+            job_description = (
+                f"Job Title: {role_title}\n\n"
+                f"Role Overview:\n{role_info.get('description', '')}\n\n"
+                f"Required Skills:\n{req_skills}\n\n"
+                f"Preferred Skills:\n{pref_skills}"
+            )
+        else:
+            job_description = (
+                "Job Title: Software Developer\n\n"
+                "Role Overview:\nBuilds, reviews, and maintains software applications.\n\n"
+                "Required Skills:\nPython, JavaScript, React, SQL, Git, REST API"
+            )
 
     job_analysis = analyze_job_description(
         job_description
@@ -175,6 +202,16 @@ def analyze_resume_with_job(
         skills_data=resume_skills,
     )
 
+    matched_roles = match_roles_for_skills(resume_skills.get("skills", []))
+    best_role = matched_roles[0]["role"] if matched_roles else None
+
+    resume_summary = generate_resume_summary(
+        extracted_info=extracted_info_for_quality,
+        skills_data=resume_skills,
+        resume_text=resume_text,
+        best_role=best_role,
+    )
+
     # -------------------------------------------------
     # Complete Result
     # -------------------------------------------------
@@ -185,6 +222,10 @@ def analyze_resume_with_job(
             "processed_text": processed_resume_text,
             "skills": resume_skills,
         },
+
+        "extracted_info": extracted_info_for_quality,
+
+        "resume_summary": resume_summary,
 
         "job_analysis": job_analysis,
 

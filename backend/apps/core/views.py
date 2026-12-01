@@ -24,7 +24,8 @@ from apps.core.ai.information_extractor import extract_resume_information
 from apps.core.ai.resume_quality_analyzer import generate_quality_report, improve_single_bullet
 from apps.core.ai.interview_question_engine import generate_interview_questions
 from apps.core.ai.hr_question_engine import generate_hr_questions
-from apps.core.ai.job_role_taxonomy import JOB_ROLE_TAXONOMY
+from apps.core.ai.job_role_taxonomy import JOB_ROLE_TAXONOMY, match_roles_for_skills
+from apps.core.ai.career_insights import generate_resume_summary
 
 
 def safe_media_path(relative_path):
@@ -893,17 +894,42 @@ class ResumeAnalysisView(APIView):
                     disk_text = ""
 
         # DO NOT DEPEND ON IMAGE-ONLY PDF TEXT EXTRACTION!
-        # If disk_text has substantial extractable text (> 50 chars), use it. Otherwise, use structured_text from resumeData!
-        if len(disk_text.strip()) > 50:
-            resume_text = disk_text
-        elif structured_text.strip():
+        # Prefer structured_text when Resume Builder supplied rich structured data
+        # (even if jsPDF fallback produced partial text > 50 chars); otherwise use disk_text.
+        if structured_text.strip() and (
+            len(disk_text.strip()) <= 50
+            or len(structured_text.strip()) >= len(disk_text.strip())
+        ):
             resume_text = structured_text
+        elif len(disk_text.strip()) > 50:
+            resume_text = disk_text
         else:
             resume_text = disk_text or structured_text or ""
 
         # Extract structured info
-        if structured_data and (structured_data.get('education') or structured_data.get('experience') or structured_data.get('personal') or structured_data.get('skills') or structured_data.get('basics') or structured_data.get('work')):
-            extracted_info = structured_data
+        has_structured = bool(
+            structured_data
+            and (
+                structured_data.get('education')
+                or structured_data.get('experience')
+                or structured_data.get('personal')
+                or structured_data.get('skills')
+                or structured_data.get('basics')
+                or structured_data.get('work')
+                or structured_data.get('projects')
+            )
+        )
+        if has_structured:
+            extracted_info = dict(structured_data)
+            # Backfill missing personal fields (like candidate name) from disk_text if available
+            if disk_text.strip():
+                disk_extracted = extract_resume_information(disk_text)
+                personal = dict(extracted_info.get("personal") or {})
+                for k in ("fullName", "email", "phone", "address", "summary"):
+                    if not personal.get(k) and disk_extracted.get("personal", {}).get(k):
+                        personal[k] = disk_extracted["personal"][k]
+                if personal:
+                    extracted_info["personal"] = personal
         elif resume_text.strip():
             extracted_info = extract_resume_information(resume_text)
         else:
@@ -917,7 +943,10 @@ class ResumeAnalysisView(APIView):
                 if s_name and s_name.strip() and s_name.lower() not in [x.lower() for x in resume_skills_dict['skills']]:
                     resume_skills_dict['skills'].append(s_name.strip())
 
-        from apps.core.ai.job_role_taxonomy import match_roles_for_skills, JOB_ROLE_TAXONOMY
+        # Determine best-fit role from taxonomy using actual resume skills
+        matched_roles = match_roles_for_skills(resume_skills_dict.get('skills', []))
+        top_role_data = matched_roles[0] if matched_roles else None
+        best_role_key = top_role_data['role'] if top_role_data else None
 
         # Determine target job description:
         # If user provided a specific job_description, use it.
@@ -925,8 +954,6 @@ class ResumeAnalysisView(APIView):
         # best-fit career role and construct the benchmark job description.
         target_jd = job_description.strip() if (job_description and job_description.strip()) else ""
         if not target_jd:
-            matched_roles = match_roles_for_skills(resume_skills_dict.get('skills', []))
-            top_role_data = matched_roles[0] if matched_roles else None
             if top_role_data:
                 role_key = top_role_data['role']
                 role_info = JOB_ROLE_TAXONOMY.get(role_key, {})
@@ -994,52 +1021,32 @@ class ResumeAnalysisView(APIView):
                 "Tailor your resume against target job descriptions to identify role-specific keywords."
             )
 
-        # Resolve user education / experience strings
-        edu_str, exp_str = self.get_user_details(request.user)
-        if extracted_info.get("education") and len(extracted_info["education"]) > 0:
-            extracted_edu = extracted_info["education"][0]
-            deg = extracted_edu.get('degree', '')
-            col = extracted_edu.get('college') or extracted_edu.get('school', '')
-            if deg or col:
-                edu_str = f"{deg} from {col}".strip(" from ")
-                
-        if extracted_info.get("experience") and len(extracted_info["experience"]) > 0:
-            extracted_exp = extracted_info["experience"][0]
-            pos = extracted_exp.get('role') or extracted_exp.get('position', '')
-            cmp = extracted_exp.get('company', '')
-            if pos or cmp:
-                exp_str = f"{pos} at {cmp}".strip(" at ")
-        elif extracted_info.get("work") and len(extracted_info["work"]) > 0:
-            extracted_exp = extracted_info["work"][0]
-            pos = extracted_exp.get('role') or extracted_exp.get('position', '')
-            cmp = extracted_exp.get('company', '')
-            if pos or cmp:
-                exp_str = f"{pos} at {cmp}".strip(" at ")
-
-        prof_summary = (
-            extracted_info.get("personal", {}).get("summary")
-            or extracted_info.get("basics", {}).get("summary")
-            or (career_insights.get("summary") if isinstance(career_insights, dict) else "")
-            or ""
-        )
-        location_str = (
-            extracted_info.get("personal", {}).get("address")
-            or extracted_info.get("basics", {}).get("location")
-            or extracted_info.get("personal", {}).get("location")
-            or ""
-        )
+        # Generate summary strictly from the actual resume content using AI/ML pipeline outputs
+        if resume_text.strip() or extracted_info:
+            summary_payload = generate_resume_summary(
+                extracted_info=extracted_info,
+                skills_data=resume_skills_dict,
+                resume_text=resume_text,
+                best_role=best_role_key,
+            )
+        else:
+            edu_str, exp_str = self.get_user_details(request.user)
+            summary_payload = {
+                "name": request.user.name or "Not specified",
+                "email": request.user.email or "Not specified",
+                "phone": request.user.phone_number or "",
+                "education": edu_str,
+                "experience": exp_str,
+                "projects": "Not specified",
+                "projectTitles": [],
+                "skills": [],
+                "location": "",
+                "professionalSummary": "",
+            }
 
         analysis_data = {
             "score": score,
-            "summary": {
-                "name": extracted_info.get("personal", {}).get("fullName") or extracted_info.get("personal", {}).get("name") or extracted_info.get("basics", {}).get("name") or request.user.name or "User",
-                "email": extracted_info.get("personal", {}).get("email") or extracted_info.get("basics", {}).get("email") or request.user.email,
-                "phone": extracted_info.get("personal", {}).get("phone") or extracted_info.get("basics", {}).get("phone") or request.user.phone_number or "",
-                "education": edu_str,
-                "experience": exp_str,
-                "location": location_str,
-                "professionalSummary": prof_summary,
-            },
+            "summary": summary_payload,
             "skills": resume_skills_dict.get("skills", []),
             "missingSkills": [s["skill"] if isinstance(s, dict) else s for s in skill_gap.get("missing_skills", [])],
             "strengths": career_insights.get("strengths", []),
@@ -1102,10 +1109,11 @@ class ResumeAnalysisView(APIView):
                     structured_data = resume.get("resumeData") or {}
                     cached_text = text_from_resume_data(structured_data) if structured_data else ""
                     if not cached_text and resume.get("file_path"):
-                        import os as _os
-                        from django.conf import settings as _settings
-                        full_path = _os.path.join(_settings.MEDIA_ROOT, resume.get("file_path"))
-                        if _os.path.exists(full_path):
+                        try:
+                            full_path = safe_media_path(resume.get("file_path"))
+                        except PermissionError:
+                            full_path = None
+                        if full_path and os.path.exists(full_path):
                             try:
                                 cached_text = extract_resume_text(full_path)
                             except Exception:
@@ -1127,6 +1135,74 @@ class ResumeAnalysisView(APIView):
                 analysis["quality_analysis"] = fresh_qa
             except Exception as _e:
                 print(f"[QualityAnalysis backfill] Error: {_e}")
+
+        # Repair/back-fill summary for cached docs with missing/non-string professionalSummary
+        existing_summary = analysis.get("summary") or {}
+        prof_sum = existing_summary.get("professionalSummary") if isinstance(existing_summary, dict) else None
+        needs_summary_refresh = (
+            not isinstance(existing_summary, dict)
+            or not isinstance(prof_sum, str)
+            or not prof_sum.strip()
+            or "projects" not in existing_summary
+        )
+        if needs_summary_refresh:
+            try:
+                from apps.core.ai.skill_extractor import extract_skills as _es
+                cached_text = (analysis.get("resume_analysis") or {}).get("resume_text", "")
+                structured_data = resume.get("resumeData") or {}
+                if not cached_text:
+                    cached_text = text_from_resume_data(structured_data) if structured_data else ""
+                if not cached_text and resume.get("file_path"):
+                    try:
+                        full_path = safe_media_path(resume.get("file_path"))
+                    except PermissionError:
+                        full_path = None
+                    if full_path and os.path.exists(full_path):
+                        try:
+                            cached_text = extract_resume_text(full_path)
+                        except Exception:
+                            cached_text = ""
+
+                cached_extracted = analysis.get("extracted_info") or structured_data or {}
+                if not cached_extracted and cached_text.strip():
+                    cached_extracted = extract_resume_information(cached_text)
+                elif cached_text.strip() and isinstance(cached_extracted, dict):
+                    # If cached extracted_info missed fullName/sections, re-extract from text when no builder summary
+                    if not (cached_extracted.get("personal") or {}).get("fullName"):
+                        re_ext = extract_resume_information(cached_text)
+                        if re_ext.get("personal", {}).get("fullName"):
+                            cached_extracted = dict(cached_extracted)
+                            cached_extracted["personal"] = {
+                                **re_ext.get("personal", {}),
+                                **(cached_extracted.get("personal") or {}),
+                                "fullName": re_ext["personal"]["fullName"],
+                            }
+
+                cached_skills_list = analysis.get("skills", [])
+                if isinstance(cached_skills_list, dict):
+                    cached_skills_list = cached_skills_list.get("skills", [])
+                if not cached_skills_list and cached_text.strip():
+                    cached_skills_data = _es(cached_text)
+                else:
+                    cached_skills_data = {"skills": cached_skills_list, "categories": {}}
+
+                if cached_text.strip() or cached_extracted:
+                    matched_roles = match_roles_for_skills(cached_skills_data.get("skills", []))
+                    best_role = matched_roles[0]["role"] if matched_roles else None
+                    fresh_summary = generate_resume_summary(
+                        extracted_info=cached_extracted,
+                        skills_data=cached_skills_data,
+                        resume_text=cached_text,
+                        best_role=best_role,
+                    )
+                    db.resume_analyses.update_one(
+                        {"_id": analysis["_id"]},
+                        {"$set": {"summary": fresh_summary, "extracted_info": cached_extracted}}
+                    )
+                    analysis["summary"] = fresh_summary
+                    analysis["extracted_info"] = cached_extracted
+            except Exception as _e:
+                print(f"[Summary backfill] Error: {_e}")
 
         skills = analysis.get('skills', [])
         if isinstance(skills, dict):

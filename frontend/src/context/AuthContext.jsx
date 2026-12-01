@@ -10,7 +10,8 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const syncProfile = async () => {
       const storedUser = localStorage.getItem('skillora_user');
-      const token = localStorage.getItem('skillora_token');
+      const rawToken = localStorage.getItem('skillora_access_token') || localStorage.getItem('skillora_token');
+      const token = rawToken && rawToken !== 'undefined' && rawToken !== 'null' ? rawToken : null;
       
       if (token) {
         try {
@@ -22,6 +23,8 @@ export const AuthProvider = ({ children }) => {
           if (error.response?.status === 401 || error.response?.status === 403) {
             localStorage.removeItem('skillora_user');
             localStorage.removeItem('skillora_token');
+            localStorage.removeItem('skillora_access_token');
+            localStorage.removeItem('skillora_refresh_token');
             setUser(null);
           } else if (storedUser) {
             setUser(JSON.parse(storedUser));
@@ -49,6 +52,8 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     localStorage.removeItem('skillora_user');
     localStorage.removeItem('skillora_token');
+    localStorage.removeItem('skillora_access_token');
+    localStorage.removeItem('skillora_refresh_token');
     setUser(null);
   };
 

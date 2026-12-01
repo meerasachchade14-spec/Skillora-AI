@@ -98,6 +98,11 @@ class JWTAuthentication(BaseAuthentication):
         except jwt.InvalidTokenError:
             raise AuthenticationFailed('Invalid authentication token.')
 
+        if payload.get('type') == 'refresh':
+            raise AuthenticationFailed('Refresh token cannot be used as an access token.')
+        if payload.get('purpose') == 'password_reset':
+            raise AuthenticationFailed('Invalid authentication token.')
+
         user_id = payload.get('user_id')
         email = payload.get('email')
 

@@ -35,7 +35,10 @@ function AdminLogin() {
       }
 
       // Save token in localStorage
-      localStorage.setItem("skillora_token", response.token);
+      const token = response.access_token || response.token;
+      if (token) {
+        localStorage.setItem("skillora_token", token);
+      }
 
       // Save user session in context & localstorage
       login(response.user);

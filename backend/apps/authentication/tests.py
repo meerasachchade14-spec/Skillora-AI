@@ -199,8 +199,8 @@ class AuthenticationAPITests(APITestCase):
         self.db.resumes.insert_one({"email": "delete.test@example.com", "filename": "resume.pdf"})
         self.db.analyses.insert_one({"user_id": user_id, "score": 85})
 
-        # 2. Generate JWT token
-        token = generate_jwt_token("delete.test@example.com", user_id)
+        # 2. Generate JWT access token
+        token = generate_jwt_token("delete.test@example.com", user_id)["access"]
 
         # 3. Request account deletion
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
@@ -237,8 +237,8 @@ class AuthenticationAPITests(APITestCase):
         res = self.db.users.insert_one(user_doc)
         user_id = str(res.inserted_id)
 
-        # 2. Generate JWT token
-        token = generate_jwt_token("bug.reporter@example.com", user_id)
+        # 2. Generate JWT access token
+        token = generate_jwt_token("bug.reporter@example.com", user_id)["access"]
 
         # 3. Post bug report
         bug_payload = {
@@ -256,3 +256,154 @@ class AuthenticationAPITests(APITestCase):
         self.assertIn("UI button misaligned", sent_email.subject)
         self.assertIn("bug.reporter@example.com", sent_email.body)
         self.assertIn("overlaps the input field", sent_email.body)
+
+    def test_public_auth_endpoints_ignore_stale_tokens(self):
+        """
+        Regression test: Login, Register, Verify OTP, Forgot Password, and Refresh Token
+        must NEVER return 401 when a client sends an expired, invalid, or deleted-user
+        Authorization Bearer header.
+        """
+        import jwt
+        from bson import ObjectId
+        from apps.authentication.services import generate_access_token, generate_refresh_token
+
+        # Seed a verified user for login & forgot-password tests
+        user_doc = {
+            "name": "Existing User",
+            "email": "existing.auth@example.com",
+            "password": make_password("securepassword123"),
+            "is_verified": True,
+            "created_at": datetime.utcnow(),
+        }
+        res = self.db.users.insert_one(user_doc)
+        user_id = str(res.inserted_id)
+
+        expired_token = jwt.encode(
+            {"user_id": str(ObjectId()), "email": "gone@example.com", "exp": datetime.utcnow() - timedelta(minutes=10)},
+            settings.SECRET_KEY,
+            algorithm="HS256",
+        )
+        deleted_user_token = generate_access_token("gone@example.com", str(ObjectId()))
+        invalid_tokens = [expired_token, deleted_user_token, "not-a-valid-jwt", "undefined"]
+
+        for bad_token in invalid_tokens:
+            self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {bad_token}")
+
+            # 1. Login must succeed (200) even with stale Bearer header
+            login_resp = self.client.post(
+                "/api/auth/login/",
+                {"email": "existing.auth@example.com", "password": "securepassword123"},
+                format="json",
+            )
+            self.assertEqual(login_resp.status_code, status.HTTP_200_OK, login_resp.data)
+
+            # 2. Forgot password must succeed (200) even with stale Bearer header
+            # Clear rate limit OTP between iterations
+            self.db.otps.delete_many({"email": "existing.auth@example.com"})
+            fp_resp = self.client.post(
+                "/api/auth/forgot-password/",
+                {"email": "existing.auth@example.com"},
+                format="json",
+            )
+            self.assertEqual(fp_resp.status_code, status.HTTP_200_OK, fp_resp.data)
+
+            # 3. Register must succeed (201) even with stale Bearer header
+            reg_email = f"fresh.{invalid_tokens.index(bad_token)}@example.com"
+            reg_resp = self.client.post(
+                "/api/auth/register/",
+                {
+                    "name": "Fresh User",
+                    "email": reg_email,
+                    "password": "securepassword123",
+                    "confirm_password": "securepassword123",
+                },
+                format="json",
+            )
+            self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED, reg_resp.data)
+
+            # 4. Verify OTP must succeed (200) even with stale Bearer header
+            otp_doc = self.db.otps.find_one({"email": reg_email, "otp_type": "registration"})
+            self.assertIsNotNone(otp_doc)
+            verify_resp = self.client.post(
+                "/api/auth/verify-otp/",
+                {"email": reg_email, "otp_code": otp_doc["otp_code"], "otp_type": "registration"},
+                format="json",
+            )
+            self.assertEqual(verify_resp.status_code, status.HTTP_200_OK, verify_resp.data)
+            self.assertIn("access_token", verify_resp.data)
+            self.assertIn("refresh_token", verify_resp.data)
+
+            # 5. Refresh Token with valid user refresh token must succeed (200) even with stale Bearer header
+            valid_refresh = generate_refresh_token("existing.auth@example.com", user_id)
+            refresh_resp = self.client.post(
+                "/api/auth/refresh-token/",
+                {"refresh": valid_refresh},
+                format="json",
+            )
+            self.assertEqual(refresh_resp.status_code, status.HTTP_200_OK, refresh_resp.data)
+            self.assertIn("access_token", refresh_resp.data)
+
+    def test_refresh_token_and_protected_profile_security(self):
+        """
+        Verify token refresh issues working access tokens for valid users,
+        rejects refresh tokens for deleted users, and rejects refresh tokens
+        when used as Bearer access tokens on protected endpoints.
+        """
+        from bson import ObjectId
+        from apps.authentication.services import generate_refresh_token
+
+        # Register -> Verify OTP -> Login
+        reg_resp = self.client.post(
+            "/api/auth/register/",
+            {
+                "name": "Token Flow User",
+                "email": "tokenflow@example.com",
+                "password": "securepassword123",
+                "confirm_password": "securepassword123",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED)
+
+        otp_doc = self.db.otps.find_one({"email": "tokenflow@example.com", "otp_type": "registration"})
+        verify_resp = self.client.post(
+            "/api/auth/verify-otp/",
+            {"email": "tokenflow@example.com", "otp_code": otp_doc["otp_code"], "otp_type": "registration"},
+            format="json",
+        )
+        self.assertEqual(verify_resp.status_code, status.HTTP_200_OK)
+
+        login_resp = self.client.post(
+            "/api/auth/login/",
+            {"email": "tokenflow@example.com", "password": "securepassword123"},
+            format="json",
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_200_OK)
+        access_token = login_resp.data["access_token"]
+        refresh_token = login_resp.data["refresh_token"]
+
+        # Protected endpoint succeeds with access token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+        prof_resp = self.client.get("/api/auth/profile/")
+        self.assertEqual(prof_resp.status_code, status.HTTP_200_OK)
+
+        # Refresh token cannot be used as an access token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh_token}")
+        bad_prof_resp = self.client.get("/api/auth/profile/")
+        self.assertEqual(bad_prof_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Refresh token endpoint returns a fresh valid access token
+        self.client.credentials()
+        ref_resp = self.client.post("/api/auth/refresh-token/", {"refresh": refresh_token}, format="json")
+        self.assertEqual(ref_resp.status_code, status.HTTP_200_OK)
+        new_access = ref_resp.data["access_token"]
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {new_access}")
+        prof_resp_2 = self.client.get("/api/auth/profile/")
+        self.assertEqual(prof_resp_2.status_code, status.HTTP_200_OK)
+
+        # Deleted user's refresh token must be rejected with 401
+        deleted_refresh = generate_refresh_token("deleted@example.com", str(ObjectId()))
+        self.client.credentials()
+        del_ref_resp = self.client.post("/api/auth/refresh-token/", {"refresh": deleted_refresh}, format="json")
+        self.assertEqual(del_ref_resp.status_code, status.HTTP_401_UNAUTHORIZED)

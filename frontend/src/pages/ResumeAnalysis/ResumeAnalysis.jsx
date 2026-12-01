@@ -36,15 +36,17 @@ function ResumeAnalysis() {
   const defaultAnalysis = {
     score: user?.resume?.atsScore || 0,
     summary: {
-      name: user?.name || "User",
-      email: user?.email || "",
+      name: user?.name || "Not specified",
+      email: user?.email || "Not specified",
       phone: user?.phone_number || "",
-      education: graduation?.degree 
+      education: graduation?.degree
         ? `${graduation.degree} (${graduation.branch || ""})`
         : "Not specified",
       experience: latestExp
         ? `${latestExp.role} at ${latestExp.company}`
         : "Fresher / No experience listed",
+      projects: "Not specified",
+      professionalSummary: "",
     },
     skills: (user?.skills && user.skills.length > 0)
       ? user.skills.map((s) => typeof s === 'object' ? s.name : s)
@@ -115,7 +117,7 @@ function ResumeAnalysis() {
     } else {
       setAnalysis(defaultAnalysis);
     }
-  }, [user, targetResumeId]);
+  }, [user, targetResumeId, passedAnalysis]);
 
   if (loading) {
     return (
@@ -132,11 +134,16 @@ function ResumeAnalysis() {
   const sections = {
 
     "overall-score": (
-
-      <ResumeScore
-        score={analysis.score}
-      />
-
+      <div className="space-y-6">
+        <ResumeScore
+          score={analysis.score}
+        />
+        <ResumeSummary
+          summary={analysis.summary}
+          skills={analysis.skills}
+          extractedInfo={analysis.extracted_info}
+        />
+      </div>
     ),
 
 
@@ -144,6 +151,8 @@ function ResumeAnalysis() {
 
       <ResumeSummary
         summary={analysis.summary}
+        skills={analysis.skills}
+        extractedInfo={analysis.extracted_info}
       />
 
     ),

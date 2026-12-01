@@ -69,8 +69,11 @@ function VerifyOtp() {
 
         console.log("Registration OTP verified:", response);
 
-        // Save token in localStorage
-        localStorage.setItem("skillora_token", response.token);
+        // Save token in localStorage (VerifyOtpView returns access_token)
+        const token = response.access_token || response.token;
+        if (token) {
+          localStorage.setItem("skillora_token", token);
+        }
 
         // Save user session in context & localstorage
         login(response.user);

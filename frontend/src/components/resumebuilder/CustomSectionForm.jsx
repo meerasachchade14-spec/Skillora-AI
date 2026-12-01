@@ -72,7 +72,7 @@ function CustomSectionForm({ resumeData, setResumeData }) {
           <button
             type="button"
             onClick={addCustomSection}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-blue-600 transition-all duration-300 shadow-sm"
+            className="mt-5 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-semibold shadow-md hover:from-blue-700 hover:to-cyan-600 hover:shadow-lg transition-all duration-300"
           >
             <FaPlus />
             Add Section
@@ -148,7 +148,7 @@ function CustomSectionForm({ resumeData, setResumeData }) {
                 {/* Section Title */}
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-2">
-                    Section Title
+                    Title
                     <span className="text-red-500 ml-1">*</span>
                   </label>
 
@@ -158,7 +158,7 @@ function CustomSectionForm({ resumeData, setResumeData }) {
                     onChange={(e) =>
                       handleChange(index, "title", e.target.value)
                     }
-                    placeholder="Relevant Coursework"
+                    placeholder=""
                     className="w-full px-4 py-3.5 rounded-xl border border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 outline-none transition"
                   />
                 </div>

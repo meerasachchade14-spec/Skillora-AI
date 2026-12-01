@@ -1009,3 +1009,201 @@ class HRQuestionEngineTests(CoreAPITests):
         for q in result["questions"]:
             self.assertIsInstance(q["category_emoji"], str)
             self.assertGreater(len(q["category_emoji"]), 0)
+
+
+# ---------------------------------------------------------------------------
+# Resume Summary Extraction & AI Generation Tests (PDF, DOCX, Builder)
+# ---------------------------------------------------------------------------
+
+import os
+import tempfile
+import fitz
+from docx import Document
+from apps.core.ai.resume_parser import extract_resume_text
+from apps.core.ai.information_extractor import extract_resume_information
+from apps.core.ai.career_insights import generate_resume_summary
+from apps.core.ai.analysis_pipeline import analyze_resume_with_job
+from apps.core.views import text_from_resume_data
+
+
+class ResumeSummaryPipelineTests(TestCase):
+    """
+    Tests end-to-end resume parsing and AI summary generation across multiple
+    PDF, DOCX, and Builder-created resumes with distinct candidate profiles.
+    """
+
+    def _create_temp_pdf(self, lines):
+        fd, path = tempfile.mkstemp(suffix=".pdf")
+        os.close(fd)
+        doc = fitz.open()
+        page = doc.new_page()
+        y = 50
+        for line in lines:
+            page.insert_text((50, y), line, fontsize=11)
+            y += 18
+        doc.save(path)
+        doc.close()
+        return path
+
+    def _create_temp_docx(self, paragraphs):
+        fd, path = tempfile.mkstemp(suffix=".docx")
+        os.close(fd)
+        doc = Document()
+        for idx, p in enumerate(paragraphs):
+            if idx == 0:
+                doc.add_heading(p, 0)
+            else:
+                doc.add_paragraph(p)
+        doc.save(path)
+        return path
+
+    def test_multiple_pdf_resumes_produce_distinct_summaries(self):
+        """Different PDF resumes must extract their own candidate name, skills, education, experience, and projects."""
+        pdf_a = self._create_temp_pdf([
+            "Priya Nair",
+            "priya.nair@example.com | +91 9876543210 | Bengaluru, India",
+            "Technical Skills",
+            "Python, TensorFlow, PyTorch, Scikit-Learn, SQL, Docker",
+            "Experience",
+            "Machine Learning Intern at DataPulse Labs (Jan 2025 - Jun 2025)",
+            "Built anomaly detection models reducing false alerts by 30%.",
+            "Education",
+            "M.Tech in Artificial Intelligence from IIT Madras (2025)",
+            "Projects",
+            "FraudGuard AI | Python, TensorFlow",
+            "Real-time credit fraud scoring pipeline.",
+        ])
+        pdf_b = self._create_temp_pdf([
+            "Rohan Kulkarni",
+            "rohan.k@example.com | +91 9123456789 | Pune, India",
+            "Technical Skills",
+            "React, TypeScript, Node.js, MongoDB, HTML, CSS",
+            "Experience",
+            "Frontend Developer at PixelCraft Studio (Jul 2024 - Present)",
+            "Built responsive web dashboards and design systems.",
+            "Education",
+            "B.E. in Computer Engineering from COEP Pune (2024)",
+            "Projects",
+            "ShopSphere Portal | React, Node.js, MongoDB",
+            "Full-stack e-commerce storefront.",
+        ])
+        try:
+            res_a = analyze_resume_with_job(resume_file_path=pdf_a, job_description="")
+            res_b = analyze_resume_with_job(resume_file_path=pdf_b, job_description="")
+
+            sum_a = res_a["resume_summary"]
+            sum_b = res_b["resume_summary"]
+
+            self.assertEqual(sum_a["name"], "Priya Nair")
+            self.assertEqual(sum_b["name"], "Rohan Kulkarni")
+            self.assertEqual(sum_a["phone"], "+91 9876543210")
+            self.assertEqual(sum_b["phone"], "+91 9123456789")
+
+            self.assertIsInstance(sum_a["professionalSummary"], str)
+            self.assertIsInstance(sum_b["professionalSummary"], str)
+            self.assertIn("Priya Nair", sum_a["professionalSummary"])
+            self.assertIn("Rohan Kulkarni", sum_b["professionalSummary"])
+
+            self.assertIn("IIT Madras", sum_a["education"])
+            self.assertIn("DataPulse Labs", sum_a["experience"])
+            self.assertIn("FraudGuard AI", sum_a["projects"])
+            self.assertIn("TensorFlow", sum_a["professionalSummary"])
+
+            self.assertIn("COEP Pune", sum_b["education"])
+            self.assertIn("PixelCraft Studio", sum_b["experience"])
+            self.assertIn("ShopSphere Portal", sum_b["projects"])
+            self.assertIn("React", sum_b["professionalSummary"])
+            self.assertNotIn("Priya Nair", sum_b["professionalSummary"])
+        finally:
+            os.remove(pdf_a)
+            os.remove(pdf_b)
+
+    def test_docx_resume_summary_extraction(self):
+        """DOCX resumes must preserve full candidate details and generate a valid summary."""
+        docx_path = self._create_temp_docx([
+            "Arjun Deshmukh",
+            "arjun.d@example.com | +1 555-234-5678 | Austin, TX",
+            "Skills",
+            "Python, Django, PostgreSQL, Docker, AWS, Git",
+            "Experience",
+            "Backend Developer at CloudScale Inc. (2023 - Present)",
+            "Designed scalable REST APIs and microservices.",
+            "Education",
+            "B.S. in Computer Science from University of Texas at Austin (2023)",
+            "Projects",
+            "PulseAPI Gateway | Django, PostgreSQL, Docker",
+            "High-throughput API gateway with rate limiting.",
+        ])
+        try:
+            text = extract_resume_text(docx_path)
+            info = extract_resume_information(text)
+            self.assertEqual(info["personal"]["fullName"], "Arjun Deshmukh")
+            self.assertEqual(info["personal"]["email"], "arjun.d@example.com")
+            self.assertEqual(info["personal"]["phone"], "+1 555-234-5678")
+
+            res = analyze_resume_with_job(resume_file_path=docx_path, job_description="")
+            summary = res["resume_summary"]
+            self.assertEqual(summary["name"], "Arjun Deshmukh")
+            self.assertIn("CloudScale Inc.", summary["experience"])
+            self.assertIn("University of Texas at Austin", summary["education"])
+            self.assertIn("PulseAPI Gateway", summary["projects"])
+            self.assertIsInstance(summary["professionalSummary"], str)
+            self.assertIn("Arjun Deshmukh", summary["professionalSummary"])
+            self.assertIn("Django", summary["professionalSummary"])
+        finally:
+            os.remove(docx_path)
+
+    def test_builder_resume_summary_without_manual_summary(self):
+        """Builder-created resumes without a manual summary still get an AI summary from real sections."""
+        builder_data = {
+            "personal": {
+                "fullName": "Kavya Patel",
+                "email": "kavya.patel@example.com",
+                "phone": "+91 9988776655",
+                "address": "Ahmedabad, Gujarat",
+                "title": "Full Stack Developer",
+                "summary": "",
+            },
+            "education": [
+                {
+                    "degree": "B.Tech",
+                    "fieldOfStudy": "Information Technology",
+                    "college": "Nirma University",
+                    "year": "2026",
+                    "cgpa": "8.9",
+                }
+            ],
+            "experience": [
+                {
+                    "position": "Software Engineering Intern",
+                    "company": "FinEdge Systems",
+                    "startDate": "May 2025",
+                    "endDate": "Jul 2025",
+                    "description": "Built React and Django modules.",
+                }
+            ],
+            "projects": [
+                {
+                    "title": "BudgetBuddy",
+                    "technologies": "React, Django, MongoDB",
+                    "description": "Personal finance tracker with analytics.",
+                }
+            ],
+            "skills": ["React", "Django", "Python", "MongoDB"],
+        }
+        reconstructed_text = text_from_resume_data(builder_data)
+        summary = generate_resume_summary(
+            extracted_info=builder_data,
+            skills_data={"skills": builder_data["skills"]},
+            resume_text=reconstructed_text,
+            best_role="full stack developer",
+        )
+        self.assertEqual(summary["name"], "Kavya Patel")
+        self.assertIn("Nirma University", summary["education"])
+        self.assertIn("FinEdge Systems", summary["experience"])
+        self.assertIn("BudgetBuddy", summary["projects"])
+        self.assertIsInstance(summary["professionalSummary"], str)
+        self.assertIn("Kavya Patel", summary["professionalSummary"])
+        self.assertIn("Nirma University", summary["professionalSummary"])
+        self.assertIn("FinEdge Systems", summary["professionalSummary"])
+        self.assertIn("BudgetBuddy", summary["professionalSummary"])

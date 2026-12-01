@@ -8,6 +8,7 @@ const authService = {
     const access = access_token || token;
     if (access) {
       localStorage.setItem('skillora_access_token', access);
+      localStorage.setItem('skillora_token', access);
     }
     if (refresh_token) {
       localStorage.setItem('skillora_refresh_token', refresh_token);
@@ -28,6 +29,7 @@ const authService = {
     const access = access_token || token;
     if (access) {
       localStorage.setItem('skillora_access_token', access);
+      localStorage.setItem('skillora_token', access);
     }
     if (refresh_token) {
       localStorage.setItem('skillora_refresh_token', refresh_token);
@@ -45,6 +47,7 @@ const authService = {
     const { access_token, refresh_token } = response.data;
     if (access_token) {
       localStorage.setItem('skillora_access_token', access_token);
+      localStorage.setItem('skillora_token', access_token);
     }
     if (refresh_token) {
       localStorage.setItem('skillora_refresh_token', refresh_token);
@@ -105,6 +108,7 @@ const authService = {
     localStorage.removeItem('skillora_access_token');
     localStorage.removeItem('skillora_refresh_token');
     localStorage.removeItem('skillora_token');
+    localStorage.removeItem('skillora_user');
     return true;
   },
 };
