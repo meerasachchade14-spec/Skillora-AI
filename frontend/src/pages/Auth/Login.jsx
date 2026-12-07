@@ -49,6 +49,8 @@ function Login() {
             message: errorData.message || "Your account is not verified. A new verification OTP has been sent."
           },
         });
+      } else if (!error.response) {
+        setError("Cannot connect to the backend server. Make sure it is running.");
       } else {
         setError(
           errorData?.error ||
