@@ -4,6 +4,8 @@ from django.conf import settings
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 from bson import ObjectId
+from bson.errors import InvalidId
+from pymongo.errors import PyMongoError
 
 from config.db import get_db
 from apps.authentication.models import MongoUser
@@ -112,9 +114,15 @@ class JWTAuthentication(BaseAuthentication):
         # Fetch user details from MongoDB
         db = get_db()
         try:
-            user_data = db.users.find_one({'_id': ObjectId(user_id)})
-        except Exception:
-            raise AuthenticationFailed('Database error during authentication.')
+            object_id = ObjectId(user_id)
+        except (InvalidId, TypeError):
+            raise AuthenticationFailed('Invalid user identifier in authentication token.')
+
+        try:
+            user_data = db.users.find_one({'_id': object_id})
+        except PyMongoError:
+            # Propagate database outages so the exception handler returns 503 instead of 401
+            raise
 
         if not user_data:
             raise AuthenticationFailed('User not found.')

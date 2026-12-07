@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FaRobot } from "react-icons/fa";
 import authService from "../../services/authService";
+import { getApiErrorMessage } from "../../services/api";
 
 function NewPassword() {
   const location = useLocation();
@@ -55,9 +56,10 @@ function NewPassword() {
     } catch (error) {
       console.error("Password reset error:", error);
       setError(
-        error.response?.data?.error ||
-        error.response?.data?.detail ||
-        "Failed to reset password. The link or session may have expired."
+        getApiErrorMessage(
+          error,
+          "Failed to reset password. The link or session may have expired."
+        )
       );
     } finally {
       setLoading(false);

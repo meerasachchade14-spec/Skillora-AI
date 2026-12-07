@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ShieldCheck, Lock, Mail, Eye, EyeOff } from "lucide-react";
 import useAuth from "../../hooks/useAuth";
 import authService from "../../services/authService";
+import { getApiErrorMessage } from "../../services/api";
 
 function AdminLogin() {
   const navigate = useNavigate();
@@ -47,12 +48,7 @@ function AdminLogin() {
       navigate("/admin/dashboard");
     } catch (err) {
       console.error("Admin login error:", err);
-      const errorData = err.response?.data;
-      setError(
-        errorData?.error ||
-        errorData?.detail ||
-        "Invalid email or password."
-      );
+      setError(getApiErrorMessage(err, "Invalid email or password."));
     } finally {
       setLoading(false);
     }

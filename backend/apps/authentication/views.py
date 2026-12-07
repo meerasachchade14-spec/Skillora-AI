@@ -1,4 +1,5 @@
 from bson import ObjectId
+from bson.errors import InvalidId
 from django.contrib.auth.hashers import make_password, check_password
 from rest_framework import status
 from rest_framework.views import APIView
@@ -148,9 +149,11 @@ class RefreshTokenView(APIView):
 
         db = get_db()
         try:
-            user = db.users.find_one({'_id': ObjectId(user_id)})
-        except Exception:
+            object_id = ObjectId(user_id)
+        except (InvalidId, TypeError):
             return Response({"error": "Invalid user identifier in refresh token."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        user = db.users.find_one({'_id': object_id})
 
         if not user or not user.get('is_verified', False) or not user.get('is_active', True):
             return Response({"error": "User session is no longer valid. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
@@ -822,7 +825,6 @@ class ReportBugView(APIView):
         
         db_saved = False
         # Save to MongoDB bug_reports collection
-        from bson import ObjectId
         try:
             db = get_db()
             user_id = None

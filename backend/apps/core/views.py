@@ -9,10 +9,10 @@ from django.core.files.base import ContentFile
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 
-from config.db import get_db
+from config.db import check_db_connection, get_db
 from apps.core.serializers import (
     ResumeUploadSerializer, 
     SkillMatchSerializer, 
@@ -2016,3 +2016,28 @@ class BulletImproveView(APIView):
         results = [improve_single_bullet(b) for b in bullets]
 
         return Response({"results": results}, status=status.HTTP_200_OK)
+
+
+class HealthCheckView(APIView):
+    """
+    GET /api/health/
+    Verifies backend API availability and MongoDB connectivity.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = []
+
+    def get(self, request):
+        if check_db_connection(force=True):
+            return Response(
+                {"status": "ok", "database": "connected"},
+                status=status.HTTP_200_OK,
+            )
+        return Response(
+            {
+                "status": "degraded",
+                "database": "disconnected",
+                "error": "Database service is temporarily unavailable. Please ensure MongoDB is running.",
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )

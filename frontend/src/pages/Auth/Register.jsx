@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FaRobot } from "react-icons/fa";
 import authService from "../../services/authService";
+import { checkBackendHealth, getApiErrorMessage, isBackendUnavailableError } from "../../services/api";
 
 function Register() {
   const navigate = useNavigate();
@@ -13,10 +14,24 @@ function Register() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
+
+  useEffect(() => {
+    if (!backendUnavailable) return undefined;
+    const timer = setInterval(async () => {
+      const health = await checkBackendHealth();
+      if (health.ok) {
+        setBackendUnavailable(false);
+        setError("");
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [backendUnavailable]);
 
   const handleRegister = async (e) => {
     e.preventDefault();
     setError("");
+    setBackendUnavailable(false);
 
     if (password !== confirmPassword) {
       setError("Passwords do not match!");
@@ -44,24 +59,8 @@ function Register() {
 
     } catch (error) {
       console.error("Registration error:", error);
-
-      const errorData = error.response?.data;
-
-      if (errorData) {
-        setError(
-          errorData.error ||
-            errorData.detail ||
-            errorData.confirm_password?.[0] ||
-            errorData.email?.[0] ||
-            errorData.password?.[0] ||
-            errorData.name?.[0] ||
-            "Registration failed."
-        );
-      } else {
-        setError(
-          "Cannot connect to the backend server. Make sure it is running."
-        );
-      }
+      setBackendUnavailable(isBackendUnavailableError(error));
+      setError(getApiErrorMessage(error, "Registration failed."));
     } finally {
       setLoading(false);
     }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FaRobot } from "react-icons/fa";
 import authService from "../../services/authService";
+import { getApiErrorMessage } from "../../services/api";
 
 function ForgotPassword() {
   const navigate = useNavigate();
@@ -29,9 +30,10 @@ function ForgotPassword() {
     } catch (error) {
       console.error("Forgot password error:", error);
       setError(
-        error.response?.data?.error ||
-        error.response?.data?.detail ||
-        "Failed to send reset code. Make sure the email is registered."
+        getApiErrorMessage(
+          error,
+          "Failed to send reset code. Make sure the email is registered."
+        )
       );
     } finally {
       setLoading(false);

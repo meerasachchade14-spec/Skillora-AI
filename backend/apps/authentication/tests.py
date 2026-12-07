@@ -407,3 +407,65 @@ class AuthenticationAPITests(APITestCase):
         self.client.credentials()
         del_ref_resp = self.client.post("/api/auth/refresh-token/", {"refresh": deleted_refresh}, format="json")
         self.assertEqual(del_ref_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_health_and_mongodb_reconnect_and_outage_handling(self):
+        """
+        Verify /api/health/ status, clean 503 JSON responses during MongoDB outages
+        (without falsely turning protected-endpoint checks into 401), and automatic
+        reconnection once MongoDB is reachable again.
+        """
+        from apps.authentication.services import generate_jwt_token
+        from config.db import reset_db_connection
+
+        # Seed verified user while DB is healthy
+        res = self.db.users.insert_one({
+            "name": "Reconnect User",
+            "email": "reconnect@example.com",
+            "password": make_password("securepassword123"),
+            "is_verified": True,
+            "created_at": datetime.utcnow(),
+        })
+        access_token = generate_jwt_token("reconnect@example.com", str(res.inserted_id))["access"]
+
+        # 1. Health endpoint reports connected
+        health_ok = self.client.get("/api/health/")
+        self.assertEqual(health_ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(health_ok.data["status"], "ok")
+
+        # 2. Simulate unreachable MongoDB -> endpoints must return 503 JSON, not 500 or 401
+        with override_settings(MONGO_URI="mongodb://127.0.0.1:27999/"):
+            reset_db_connection()
+            health_down = self.client.get("/api/health/")
+            self.assertEqual(health_down.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(health_down.data["database"], "disconnected")
+
+            login_down = self.client.post(
+                "/api/auth/login/",
+                {"email": "reconnect@example.com", "password": "securepassword123"},
+                format="json",
+            )
+            self.assertEqual(login_down.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertIn("error", login_down.data)
+
+            self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+            prof_down = self.client.get("/api/auth/profile/")
+            self.assertEqual(prof_down.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertIn("error", prof_down.data)
+
+        # 3. Once MongoDB is reachable again, automatic reconnect restores full functionality
+        reset_db_connection()
+        self.db = get_db()
+        health_recovered = self.client.get("/api/health/")
+        self.assertEqual(health_recovered.status_code, status.HTTP_200_OK)
+
+        self.client.credentials()
+        login_recovered = self.client.post(
+            "/api/auth/login/",
+            {"email": "reconnect@example.com", "password": "securepassword123"},
+            format="json",
+        )
+        self.assertEqual(login_recovered.status_code, status.HTTP_200_OK)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+        prof_recovered = self.client.get("/api/auth/profile/")
+        self.assertEqual(prof_recovered.status_code, status.HTTP_200_OK)

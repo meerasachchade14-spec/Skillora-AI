@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import authService from "../../services/authService";
 import useAuth from "../../hooks/useAuth";
+import { getApiErrorMessage } from "../../services/api";
 import { FaRobot } from "react-icons/fa";
 
 function VerifyOtp() {
@@ -82,11 +83,7 @@ function VerifyOtp() {
       }
     } catch (error) {
       console.error("OTP verification error:", error);
-      setError(
-        error.response?.data?.error ||
-        error.response?.data?.detail ||
-        "Invalid or expired OTP."
-      );
+      setError(getApiErrorMessage(error, "Invalid or expired OTP."));
     } finally {
       setLoading(false);
     }
@@ -109,11 +106,7 @@ function VerifyOtp() {
       setResendCooldown(60); // Start 60s rate limit countdown
     } catch (error) {
       console.error("Resend OTP error:", error);
-      setError(
-        error.response?.data?.error ||
-        error.response?.data?.detail ||
-        "Failed to resend OTP. Please try again."
-      );
+      setError(getApiErrorMessage(error, "Failed to resend OTP. Please try again."));
     } finally {
       setResending(false);
     }

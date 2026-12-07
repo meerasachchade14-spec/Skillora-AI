@@ -134,6 +134,7 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'apps.authentication.services.JWTAuthentication',
     ),
+    'EXCEPTION_HANDLER': 'config.exceptions.custom_exception_handler',
     # Global throttle — applies to all API views unless overridden.
     # Burst: 60 requests/minute; Sustained: 500 requests/day per user/IP.
     'DEFAULT_THROTTLE_CLASSES': [
@@ -167,6 +168,7 @@ GITHUB_CLIENT_SECRET = os.getenv('GITHUB_CLIENT_SECRET', '')
 # Media Files Settings
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+os.makedirs(MEDIA_ROOT, exist_ok=True)
 
 # Security response headers
 # Prevent browsers from MIME-sniffing a response away from the declared content-type.

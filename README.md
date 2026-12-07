@@ -139,11 +139,14 @@ npm ci   # installs exact versions from lockfile
 cp .env.example .env
 
 # 5. Start services (development)
-# In separate terminals:
+# Recommended one-command startup (verifies MongoDB, ports, backend health, and frontend):
+.\start.ps1
+
+# Or in separate terminals:
 #   Backend API
-cd backend && python manage.py runserver 0.0.0.0:8000
+cd backend && python manage.py runserver 127.0.0.1:8000
 #   Front‑end dev server
-cd frontend && npm run dev
+cd frontend && npm run dev -- --port 5173 --strictPort
 ```
 
 The application will be reachable at `http://localhost:5173` (Vite) and the API at `http://localhost:8000/api/`.

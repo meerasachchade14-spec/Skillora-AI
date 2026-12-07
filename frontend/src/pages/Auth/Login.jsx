@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { FaRobot } from "react-icons/fa";
 import useAuth from "../../hooks/useAuth";
 import authService from "../../services/authService";
+import { checkBackendHealth, getApiErrorMessage, isBackendUnavailableError } from "../../services/api";
 
 function Login() {
   const navigate = useNavigate();
@@ -11,10 +12,24 @@ function Login() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
+
+  useEffect(() => {
+    if (!backendUnavailable) return undefined;
+    const timer = setInterval(async () => {
+      const health = await checkBackendHealth();
+      if (health.ok) {
+        setBackendUnavailable(false);
+        setError("");
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [backendUnavailable]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setError("");
+    setBackendUnavailable(false);
     setLoading(true);
 
     try {
@@ -49,14 +64,9 @@ function Login() {
             message: errorData.message || "Your account is not verified. A new verification OTP has been sent."
           },
         });
-      } else if (!error.response) {
-        setError("Cannot connect to the backend server. Make sure it is running.");
       } else {
-        setError(
-          errorData?.error ||
-          errorData?.detail ||
-          "Invalid email or password."
-        );
+        setBackendUnavailable(isBackendUnavailableError(error));
+        setError(getApiErrorMessage(error, "Invalid email or password."));
       }
     } finally {
       setLoading(false);

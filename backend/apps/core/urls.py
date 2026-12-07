@@ -1,5 +1,6 @@
 from django.urls import path
 from apps.core.views import (
+    HealthCheckView,
     ResumeUploadView,
     ResumeListView,
     ResumeDetailView,
@@ -24,6 +25,7 @@ from apps.core.admin_views import (
 )
 
 urlpatterns = [
+    path('health/', HealthCheckView.as_view(), name='health-check'),
     path('resume/upload', ResumeUploadView.as_view(), name='resume-upload'),
     path('resume/parse-to-builder', ResumeParseToBuilderView.as_view(), name='resume-parse-to-builder'),
     path('resume/improve-bullets', BulletImproveView.as_view(), name='resume-improve-bullets'),
