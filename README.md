@@ -167,4 +167,6 @@ The application will be reachable at `http://localhost:5173` (Vite) and the API 
 - Meera Sachchade - Computer Engineering Student (2023-2027)
 - Jhanvi Ramani - Computer Engineeringg Student (2023-2027)
 
+(For project-related queries, please create an issue in the repository.)
+
 
