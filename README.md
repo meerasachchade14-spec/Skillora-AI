@@ -26,7 +26,7 @@ Skillora AI is an AI-powered resume intelligence and career guidance platform th
 
 - **Secure Authentication** – Registration, OTP verification, login, password reset, and JWT-based authentication.
 - **Resume Management** – Upload, parse, edit, save, and download resumes with Resume History.
-- **Live Resume Preview** - It shows the live resume preview during entering details.
+- **Live Resume Preview** - It shows the live resume preview while entering details.
 - **AI Resume Analysis** – Resume analysis, ATS scoring, and quality improvement suggestions.
 - **Job Matching** – Compare resumes with job descriptions and evaluate compatibility.
 - **Skill Gap Analysis** – Identify matched and missing skills based on job requirements.
