@@ -62,12 +62,12 @@ Skillora AI integrates the pretrained **Sentence Transformer (`all-MiniLM-L6-v2`
 
 ## AI/ML Workflow
 
-1. **Resume Parsing** – Extract text from PDF/DOCX files.
-2. **Text Processing** – Clean and preprocess content using NLP.
-3. **Skill Extraction** – Identify relevant skills using spaCy and custom matching logic.
-4. **Semantic Analysis** – Generate embeddings using Sentence Transformers.
-5. **Resume Matching** – Apply TF-IDF, semantic similarity, and skill matching.
-6. **Career Guidance** – Generate compatibility insights, skill gaps, and learning recommendations.
+Step-1. **Resume Parsing** – Extract text from PDF/DOCX files.
+Step-2. **Text Processing** – Clean and preprocess content using NLP.
+Step-3. **Skill Extraction** – Identify relevant skills using spaCy and custom matching logic.
+Step-4. **Semantic Analysis** – Generate embeddings using Sentence Transformers.
+Step-5. **Resume Matching** – Apply TF-IDF, semantic similarity, and skill matching.
+Step-6. **Career Guidance** – Generate compatibility insights, skill gaps, and learning recommendations.
 
 ---
 
